@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Pollora\Media\Infrastructure\WordPress\PrivateMediaAccess;
 use Pollora\Media\Tests\Integration\Support\Library;
 
 /*
@@ -110,3 +111,36 @@ it('answers no oEmbed request about a private media', function (): void {
 
     expect($ask($this->secret))->toBe(404)->and($ask($this->open))->toBe(200);
 });
+
+it('does not find a private media however the main query reaches it', function (Closure $vars, bool $postsPage): void {
+    $page = wp_insert_post(['post_type' => 'page', 'post_title' => 'blog'.$this->word, 'post_status' => 'publish']);
+    $parent = wp_insert_post(['post_title' => $this->word, 'post_status' => 'publish', 'post_content' => 'x']);
+    $attached = ($this->upload)('attached', $parent);
+    $this->media->privateMedia()->setPrivate($attached, true);
+    if ($postsPage) {
+        add_filter('pre_option_show_on_front', $front = static fn (): string => 'page');
+        add_filter('pre_option_page_for_posts', $posts = static fn (): int => $page);
+    }
+    wp_set_current_user(0);
+    $previous = $GLOBALS['wp_query'];
+
+    try {
+        $GLOBALS['wp_query'] = $query = new WP_Query;
+        $query->query($vars($this->secret, $attached, $page));
+        $access = new PrivateMediaAccess($this->media->privateMedia());
+
+        // Both before and after the page is refused: WordPress then redirects a 404 to the media asked for
+        expect($access->canonical('https://example.test/there'))->toBeFalse();
+        $access->attachmentPage();
+        expect($query->is_404())->toBeTrue()->and($query->posts)->toBe([]);
+    } finally {
+        $GLOBALS['wp_query'] = $previous;
+        if ($postsPage) {
+            remove_filter('pre_option_show_on_front', $front);
+            remove_filter('pre_option_page_for_posts', $posts);
+        }
+    }
+})->with([
+    'the type and the id of an attached media' => [static fn (int $secret, int $attached): array => ['post_type' => 'attachment', 'p' => $attached], false],
+    'with the posts page' => [static fn (int $secret, int $attached, int $page): array => ['attachment_id' => $secret, 'page_id' => $page], true],
+]);

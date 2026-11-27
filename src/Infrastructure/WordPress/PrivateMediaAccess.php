@@ -33,6 +33,9 @@ final readonly class PrivateMediaAccess
         // Before `redirect_canonical()`, which sends the attachment page to the URL of the file
         \add_action('template_redirect', [$this, 'attachmentPage'], 0);
         \add_filter('oembed_request_post_id', [$this, 'oembed'], PHP_INT_MAX);
+        // Last: WordPress redirects to the slug of a media, or to its file, from what the request names
+        \add_filter('redirect_canonical', [$this, 'canonical'], PHP_INT_MAX);
+        \add_action('wp_ajax_parse-media-shortcode', [$this, 'mediaShortcode'], 0);
     }
 
     public function allows(int $attachmentId): bool
@@ -86,13 +89,15 @@ final readonly class PrivateMediaAccess
      * Leaves the flagged media out in the database, so the totals of the collection do not count them: a search
      * would tell that a private media matches. A `pollora/media/is_private` rule cannot be written in SQL, and may
      * make a flagged media public: with one, the results alone are filtered.
+     *
+     * Untyped: these two run on every query, and a plugin may apply their filters without the query.
      */
-    public function where(string $where, \WP_Query $query): string
+    public function where(mixed $where, mixed $query = null): mixed
     {
         /** @var \wpdb $wpdb The global WordPress sets, which has no declared type */
         global $wpdb;
 
-        if (! $query->get(self::GUARD) || \has_filter('pollora/media/is_private') !== false) {
+        if (! $query instanceof \WP_Query || ! $query->get(self::GUARD) || \has_filter('pollora/media/is_private') !== false) {
             return $where;
         }
 
@@ -107,18 +112,15 @@ final readonly class PrivateMediaAccess
             \get_current_user_id() ?: -1,
         );
 
-        return $where.Cast::text($clause);
+        return Cast::text($where).Cast::text($clause);
     }
 
     /**
      * The authority on what a guarded collection returns: the filter included.
-     *
-     * @param  array<int, mixed>  $posts
-     * @return array<int, mixed>
      */
-    public function results(array $posts, \WP_Query $query): array
+    public function results(mixed $posts, mixed $query = null): mixed
     {
-        if (! $query->get(self::GUARD)) {
+        if (! is_array($posts) || ! $query instanceof \WP_Query || ! $query->get(self::GUARD)) {
             return $posts;
         }
 
@@ -126,14 +128,17 @@ final readonly class PrivateMediaAccess
     }
 
     /**
-     * The attachment page of a private media, its embed and its feed are not found.
+     * A single page that is, or names, a private media is not found: the attachment page, its embed and its feed.
+     *
+     * Neither `is_attachment()` nor the queried object tell them all: `?post_type=attachment&p=N` is a single post
+     * to WordPress, and with the posts page in the query the queried object is that page.
      */
     public function attachmentPage(): void
     {
         /** @var \WP_Query $wp_query The main query */
         global $wp_query;
 
-        if (! \is_attachment() || $this->allows((int) \get_queried_object_id())) {
+        if ((! $wp_query->is_singular && ! $wp_query->is_attachment) || ! $this->withholds($wp_query)) {
             return;
         }
 
@@ -148,6 +153,54 @@ final readonly class PrivateMediaAccess
         $GLOBALS['post'] = null;
         \status_header(404);
         \nocache_headers();
+    }
+
+    /**
+     * No redirection from a request that names a private media: the target is its slug or, when WordPress has no
+     * attachment pages, its file, with a signed URL.
+     */
+    public function canonical(mixed $url): mixed
+    {
+        /** @var \WP_Query|null $wp_query The main query */
+        global $wp_query;
+
+        return $wp_query instanceof \WP_Query && $this->withholds($wp_query) ? false : $url;
+    }
+
+    /**
+     * WordPress renders any shortcode a signed-in user sends it, `[gallery ids="N"]` included, whatever their
+     * role. The editor sends the post it edits: without one they can edit, only users of the library are answered.
+     */
+    public function mediaShortcode(): void
+    {
+        $postId = Cast::integer($_POST['post_ID'] ?? 0);
+
+        if (\current_user_can('upload_files') || ($postId > 0 && \current_user_can('edit_post', $postId))) {
+            return;
+        }
+
+        \wp_send_json_error();
+    }
+
+    /**
+     * Whether the query names a private media the user may not see, or is a single page that found one. What a
+     * list shows is the choice of whoever lists it.
+     */
+    private function withholds(\WP_Query $query): bool
+    {
+        $ids = array_map(static fn (string $name): int => Cast::integer($query->get($name)), ['attachment_id', 'p', 'page_id']);
+
+        foreach ($query->is_singular || $query->is_attachment ? (array) $query->posts : [] as $post) {
+            $ids[] = $post instanceof \WP_Post ? $post->ID : 0;
+        }
+
+        foreach ($ids as $id) {
+            if ($id > 0 && \get_post_type($id) === 'attachment' && ! $this->allows($id)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

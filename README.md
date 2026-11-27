@@ -91,7 +91,7 @@ add_filter('pollora/media/filesystem', fn () => new Filesystem(new SftpAdapter(/
 | `wp_get_attachment_url`, `wp_get_attachment_image_src`, `wp_calculate_image_srcset` | Private media only: the URL, the URL of a size and every source of a `srcset` are signed and expire. A public media keeps its plain URL, and nothing is asked of the disk to tell them apart |
 | `wp_generate_attachment_metadata` | A media created private (see below) is made private on the disk |
 | `wp_update_attachment_metadata`, `wp_edited_image_metadata` | Private media only: the files written since are made private, and the copy the editor makes of a private image is private |
-| `rest_request_before_callbacks`, `rest_attachment_query`, `posts_where`, `posts_results`, `template_redirect`, `oembed_request_post_id` | Private media only: [who WordPress tells about it](#who-wordpress-tells-about-a-private-media) |
+| `rest_request_before_callbacks`, `rest_attachment_query`, `posts_where`, `posts_results`, `template_redirect`, `redirect_canonical`, `oembed_request_post_id`, `wp_ajax_parse-media-shortcode` | Private media only (the last one: signed-in users who write nothing): [who WordPress tells about it](#who-wordpress-tells-about-a-private-media) |
 | `wpmu_delete_blog_upload_dir` | On a network, nothing is deleted when the folder of the deleted site is the whole library |
 
 The `pollora://` wrapper sends a file to the disk when its stream is closed, in one write. Directories do not exist on an object store, so they are virtual and answer without asking the disk (a path with an extension is a file); what is asked about a file is remembered for the rest of the request. A file written or read during a request, up to 16 MiB, is also kept in a local copy until the request ends: WordPress reads an uploaded image again for its size, its EXIF data, its sizes and its metadata, and none of it goes back to the disk. One upload of an image with nine sizes costs ten writes and a handful of existence checks; a read of the original, a stat or a listing never happens. Both the GD and the Imagick editors of WordPress work on the wrapper as they are.
@@ -248,9 +248,12 @@ Visibility is the one the disk keeps for each file (on S3, the ACL of the object
 WordPress shows a media attached to no post to anyone, with its URL, and that URL is signed for whoever asks. The module keeps a private media to the users who can upload files (`upload_files`, the ones the media library shows every media to) and to whoever can edit that media:
 
 - over REST, `/wp/v2/media/{id}` and what lies under it answers `401` (not logged in) or `403`, and the collection leaves the media out, an `_embed` included;
-- the attachment page, its embed and its feed are not found, and oEmbed does not answer about it.
+- the attachment page, its embed and its feed are not found, however the request names the media, and WordPress does not redirect to its slug or its file;
+- oEmbed does not answer about it.
 
-This is not access control over the content that uses the media: a published page that displays a private media hands its signed URL to every visitor, and so does a theme or a plugin that lists attachments. A headless front-end that reads private media over REST has to authenticate as a user who may. With a `pollora/media/is_private` rule, the totals of a REST collection (`X-WP-Total`) still count the media the rule hides.
+WordPress also renders any shortcode a signed-in user sends to `admin-ajax.php?action=parse-media-shortcode`: only whoever can upload files, or edit the post the request names, gets an answer.
+
+This is not access control over the content that uses the media: a published page that displays a private media hands its signed URL to every visitor, and so does a theme or a plugin that lists attachments. Whoever can write content, a contributor included, can display a private media in it by its id (a gallery in a draft and its preview, for instance). A headless front-end that reads private media over REST has to authenticate as a user who may. With a `pollora/media/is_private` rule, the totals of a REST collection (`X-WP-Total`) still count the media the rule hides.
 
 ### Repairing media left public
 

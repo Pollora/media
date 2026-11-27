@@ -16,6 +16,8 @@ Next version: 0.11.0.
 Private media (since 0.3.0 unless said otherwise):
 
 - Anyone could read a private media attached to no post, and get its signed URL: over REST (`GET /wp/v2/media/{id}` and the collection), on its attachment page, in its embed and feed, and in the oEmbed answer
+- The same page, reached as a single post (`?post_type=attachment&p=N`, an attached media included) or with the posts page in the query, showed the private media; when WordPress has no attachment pages, it redirected to the signed URL of the file, and otherwise to its slug
+- Any signed-in user, a subscriber included, could get the signed URL of a private media by asking WordPress to preview a `[gallery]` shortcode (`admin-ajax.php?action=parse-media-shortcode`)
 - A private media that is not an image (PDF, archive, video, audio) was never made private on the disk, neither at upload nor by `wp pollora media visibility --private`, which reported a success with no file changed
 - The files written after a media was made private (an edit in the media library, sizes made later, the new media the block editor saves a crop or a rotation as) were left public. They are made private when the metadata is saved, and the copy made by the editor is private
 - The files WordPress keeps of an image before its edit, and its other companions (`source_image`, `animated_video`, `animated_video_poster`), did not follow the visibility of the media
@@ -39,6 +41,7 @@ Behaviour changes to check before upgrading:
 
 - **REST**: for a user without `upload_files` who cannot edit it, a private media answers `401` or `403` on `/wp/v2/media/{id}`, and is left out of the collection and of `_embed`. A headless front-end that reads private media anonymously, or a custom role that relied on it, has to authenticate or be given the capability
 - **Attachment page and oEmbed**: for the same users, the attachment page of a private media, its embed and its feed are not found, and oEmbed answers `404`. A plugin that gates a download through that page has to give its users `edit_post` on the media, or serve it elsewhere
+- **Shortcode preview**: `parse-media-shortcode` is refused to a user without `upload_files` who names no post they can edit
 - **Networks**: a site other than the main one gets no declared size, including the images uploaded before: WordPress serves its own sizes, and the original under a declared name it has no size for. The declared size recorded in the metadata of such an image is no longer read
 - **Networks**: on a site other than the main one, the fallback route serves nothing, and `wp pollora media thumbs prune` refuses to run
 - **Networks**: when the uploads of a deleted site are the whole library, its files stay on the disk

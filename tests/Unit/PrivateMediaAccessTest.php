@@ -19,6 +19,8 @@ beforeEach(function (): void {
     $this->caps = [];
     $this->user = 0;
     Functions\when('get_post_meta')->alias(static fn (int $id): string => $id === 7 ? '1' : '');
+    // 7 and 8 are media, the others are pages
+    Functions\when('get_post_type')->alias(static fn (int $id): string => in_array($id, [7, 8], true) ? 'attachment' : 'page');
     Functions\when('current_user_can')->alias(fn (string $cap, ?int $id = null): bool => in_array($id === null ? $cap : $cap.':'.$id, $this->caps, true));
     Functions\when('rest_authorization_required_code')->justReturn(401);
     Functions\when('get_current_user_id')->alias(fn (): int => $this->user);
@@ -28,7 +30,7 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     StreamWrapper::unregister();
-    unset($GLOBALS['wp_query'], $GLOBALS['wpdb']);
+    unset($GLOBALS['wp_query'], $GLOBALS['wpdb'], $GLOBALS['post'], $_POST['post_ID']);
 });
 
 it('is hooked by the module, before WordPress redirects the attachment page to the file', function (): void {
@@ -39,6 +41,8 @@ it('is hooked by the module, before WordPress redirects the attachment page to t
     Filters\expectAdded('posts_results')->once()->with(Mockery::type('array'), 10, 2);
     Filters\expectAdded('oembed_request_post_id')->once();
     Actions\expectAdded('template_redirect')->once()->with(Mockery::type('array'), 0);
+    Filters\expectAdded('redirect_canonical')->once()->with(Mockery::type('array'), PHP_INT_MAX);
+    Actions\expectAdded('wp_ajax_parse-media-shortcode')->once()->with(Mockery::type('array'), 0);
 
     (new WordPressMedia($this->disk->storage, new MediaConfig('https://media.client.fr')))->register();
 });
@@ -120,32 +124,78 @@ it('leaves the flagged media out in the database too, for the totals, unless a r
     expect($this->access->where(' WHERE 1', $marked))->toBe(' WHERE 1');
 })->with(['anonymous, never the media without an author' => [0, -1], 'a user, whose own media stay' => [5, 5]]);
 
-it('does not find the attachment page of a private media', function (bool $attachment, int $id, array $caps, bool $notFound): void {
+it('does not find a single page that is, or names, a private media', function (array $flags, array $vars, array $posts, array $caps, bool $notFound): void {
     $this->caps = $caps;
-    $GLOBALS['wp_query'] = $query = new WP_Query;
-    $query->posts = [$post = new WP_Post($id)];
-    $query->post_count = 1;
-    $query->post = $GLOBALS['post'] = $query->queried_object = $post;
-    Functions\when('is_attachment')->justReturn($attachment);
-    Functions\when('get_queried_object_id')->justReturn($id);
+    $GLOBALS['wp_query'] = $query = new WP_Query($vars);
+    foreach ($flags as $flag) {
+        $query->{$flag} = true;
+    }
+    $query->posts = $found = array_map(static fn (int $id): WP_Post => new WP_Post($id), $posts);
+    $query->post_count = count($found);
+    $query->post = $GLOBALS['post'] = $query->queried_object = $found[0] ?? null;
     Functions\expect('status_header')->times($notFound ? 1 : 0)->with(404);
     Functions\expect('nocache_headers')->times($notFound ? 1 : 0);
 
     $this->access->attachmentPage();
 
     expect($query->notFound)->toBe($notFound)
-        ->and($query->posts)->toBe($notFound ? [] : [$post])
-        ->and($query->post_count)->toBe($notFound ? 0 : 1)
-        ->and($query->post)->toBe($notFound ? null : $post)
-        ->and($query->queried_object)->toBe($notFound ? null : $post)
-        ->and($GLOBALS['post'])->toBe($notFound ? null : $post);
-    unset($GLOBALS['post']);
+        ->and($query->posts)->toBe($notFound ? [] : $found)
+        ->and($query->post_count)->toBe($notFound ? 0 : count($found))
+        ->and($query->post)->toBe($notFound ? null : ($found[0] ?? null))
+        ->and($query->queried_object)->toBe($notFound ? null : ($found[0] ?? null))
+        ->and($GLOBALS['post'])->toBe($notFound ? null : ($found[0] ?? null));
 })->with([
-    'a private media' => [true, 7, [], true],
-    'a public media' => [true, 8, [], false],
-    'another page' => [false, 7, [], false],
-    'an editor' => [true, 7, ['upload_files'], false],
+    'its attachment page' => [['is_singular', 'is_attachment'], [], [7], [], true],
+    'a single post to WordPress, as `?post_type=attachment&p=7` is' => [['is_singular'], ['p' => 7], [7], [], true],
+    'found by its name only' => [['is_singular'], [], [7], [], true],
+    'asked for with the posts page, which found nothing' => [['is_singular', 'is_attachment'], ['attachment_id' => 7, 'page_id' => 3], [], [], true],
+    'a public media' => [['is_singular', 'is_attachment'], ['attachment_id' => 8], [8], [], false],
+    'a page' => [['is_singular'], ['page_id' => 3], [3], [], false],
+    'a list a theme puts media in' => [[], [], [7], [], false],
+    'an editor' => [['is_singular', 'is_attachment'], ['attachment_id' => 7], [7], ['upload_files'], false],
 ]);
+
+it('redirects nobody to a private media, its slug or its file', function (array $vars, array $caps, bool $kept): void {
+    $this->caps = $caps;
+    // As on the 404 WordPress redirects to the permalink of the id asked for
+    $GLOBALS['wp_query'] = new WP_Query($vars);
+
+    expect($this->access->canonical('https://client.fr/there'))->toBe($kept ? 'https://client.fr/there' : false);
+})->with([
+    'p' => [['p' => 7], [], false],
+    'page_id' => [['page_id' => '7'], [], false],
+    'attachment_id, with a page' => [['attachment_id' => 7, 'page_id' => 3], [], false],
+    'a public media' => [['attachment_id' => 8], [], true],
+    'a page' => [['page_id' => 3], [], true],
+    'nothing asked' => [[], [], true],
+    'an editor' => [['p' => 7], ['upload_files'], true],
+]);
+
+it('redirects as WordPress says when there is no main query', function (): void {
+    expect($this->access->canonical('https://client.fr/there'))->toBe('https://client.fr/there');
+});
+
+it('renders no media shortcode for a signed-in user who writes nothing', function (?int $post, array $caps, bool $refused): void {
+    $this->caps = $caps;
+    if ($post !== null) {
+        $_POST['post_ID'] = (string) $post;
+    }
+    Functions\expect('wp_send_json_error')->times($refused ? 1 : 0);
+
+    $this->access->mediaShortcode();
+})->with([
+    'a subscriber' => [null, [], true],
+    'a subscriber naming a post of someone else' => [3, [], true],
+    'no post, a capability on post 0' => [0, ['edit_post:0'], true],
+    'whoever edits the post' => [3, ['edit_post:3'], false],
+    'whoever sees the library' => [null, ['upload_files'], false],
+]);
+
+it('leaves alone a query filter another plugin applies without its query', function (): void {
+    expect($this->access->where(' WHERE 1'))->toBe(' WHERE 1')
+        ->and($this->access->results(null))->toBeNull()
+        ->and($this->access->where(null, new WP_Query))->toBeNull();
+});
 
 it('gives no oEmbed answer about a private media', function (mixed $id, string $type, mixed $answer): void {
     Functions\when('get_post_type')->justReturn($type);

@@ -19,6 +19,10 @@ namespace {
 
             public bool $notFound = false;
 
+            public bool $is_singular = false;
+
+            public bool $is_attachment = false;
+
             /** @var array<int, mixed> */
             public array $posts = [];
 
