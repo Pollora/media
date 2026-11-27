@@ -248,7 +248,7 @@ Visibility is the one the disk keeps for each file (on S3, the ACL of the object
 WordPress shows a media attached to no post to anyone, with its URL, and that URL is signed for whoever asks. The module keeps a private media to the users who can upload files (`upload_files`, the ones the media library shows every media to) and to whoever can edit that media:
 
 - over REST, `/wp/v2/media/{id}` and what lies under it answers `401` (not logged in) or `403`, and the collection leaves the media out, an `_embed` included;
-- the attachment page, its embed and its feed are not found, however the request names the media, and WordPress does not redirect to its slug or its file;
+- the attachment page, its embed and its feed are not found, however the request names the media, and WordPress does not redirect to its slug or its file (one exception: a request to `wp-trackback.php` that names the media can still redirect to its slug, where nothing is found);
 - oEmbed does not answer about it.
 
 WordPress also renders any shortcode a signed-in user sends to `admin-ajax.php?action=parse-media-shortcode`: only whoever can upload files, or edit the post the request names, gets an answer.
