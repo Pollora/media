@@ -25,11 +25,13 @@ beforeEach(function (): void {
 });
 
 it('hooks the sizes WordPress makes, the metadata, the URL of a size and the srcset', function (): void {
-    Filters\expectAdded('intermediate_image_sizes_advanced')->once();
-    Filters\expectAdded('wp_generate_attachment_metadata')->once();
-    Filters\expectAdded('wp_update_attachment_metadata')->once();
-    Filters\expectAdded('image_downsize')->once();
-    Filters\expectAdded('wp_calculate_image_srcset')->once();
+    Filters\expectAdded('intermediate_image_sizes_advanced')->once()->with(Mockery::type('array'), 100, 1);
+    Filters\expectAdded('wp_generate_attachment_metadata')->once()->with(Mockery::type('array'), 20, 3);
+    Filters\expectAdded('wp_update_attachment_metadata')->once()->with(Mockery::type('array'), 20, 2);
+    Filters\expectAdded('image_downsize')->once()->with(Mockery::type('array'), 10, 3);
+    // Without it, a site of a network would still be told of the sizes of the main site
+    Filters\expectAdded('wp_get_attachment_metadata')->once()->with(Mockery::type('array'), 10, 1);
+    Filters\expectAdded('wp_calculate_image_srcset')->once()->with(Mockery::type('array'), 5, 5);
 
     $this->declared->register();
 });

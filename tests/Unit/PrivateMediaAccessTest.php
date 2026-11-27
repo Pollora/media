@@ -152,6 +152,7 @@ it('does not find a single page that is, or names, a private media', function (a
     'a public media' => [['is_singular', 'is_attachment'], ['attachment_id' => 8], [8], [], false],
     'a page' => [['is_singular'], ['page_id' => 3], [3], [], false],
     'a list a theme puts media in' => [[], [], [7], [], false],
+    'a list that names it' => [[], ['p' => 7], [7], [], false],
     'an editor' => [['is_singular', 'is_attachment'], ['attachment_id' => 7], [7], ['upload_files'], false],
 ]);
 
@@ -213,3 +214,13 @@ it('gives no oEmbed answer about a private media', function (mixed $id, string $
     'a post with the same id' => [7, 'post', 7],
     'nothing found' => [0, 'attachment', 0],
 ]);
+
+it('keeps a private media whose id is the first of the library', function (): void {
+    Functions\when('get_post_meta')->alias(static fn (int $id): string => $id === 1 ? '1' : '');
+    Functions\when('get_post_type')->justReturn('attachment');
+    $GLOBALS['wp_query'] = new WP_Query(['p' => 1]);
+
+    expect($this->access->restItem(null, $this->handler, new WP_REST_Request(['id' => 1])))->toBeInstanceOf(WP_Error::class)
+        ->and($this->access->canonical('https://client.fr/there'))->toBeFalse()
+        ->and($this->access->oembed(1))->toBe(-1);
+});

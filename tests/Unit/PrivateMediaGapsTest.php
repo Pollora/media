@@ -196,6 +196,13 @@ it('hooks the saves of the metadata after the sizes are made, and the copies the
     $this->private->register();
 });
 
+it('lists each file once, and as a list, when the metadata and the attached file name the same one', function (): void {
+    $this->meta[7]['_wp_attached_file'] = '2026/10/photo.jpg';
+    $this->metadata[7] = ['file' => '2026/10/photo.jpg', 'sizes' => ['thumbnail' => ['file' => 'photo-150x150.jpg']]];
+
+    expect((new AttachmentFiles)->for(7))->toBe(['2026/10/photo.jpg', '2026/10/photo-150x150.jpg']);
+});
+
 it('makes private the new media the editor saves an edit of a private one as', function (): void {
     $this->meta[7][PrivateMedia::META] = '1';
     $this->meta[8]['_wp_attached_file'] = '2026/10/photo-edited.jpg';

@@ -41,11 +41,12 @@ beforeEach(function (): void {
 });
 
 it('hooks the URL of a media, of an image size, and the srcset, and the creation of a media', function (): void {
-    Filters\expectAdded('image_downsize')->once();
-    Filters\expectAdded('wp_get_attachment_url')->once();
-    Filters\expectAdded('wp_get_attachment_image_src')->once();
-    Filters\expectAdded('wp_calculate_image_srcset')->once();
-    Filters\expectAdded('wp_generate_attachment_metadata')->once();
+    // The id of the attachment, which tells a private media, is not the first argument of every filter
+    Filters\expectAdded('image_downsize')->once()->with(Mockery::type('array'), 0, 1);
+    Filters\expectAdded('wp_get_attachment_url')->once()->with(Mockery::type('array'), 10, 2);
+    Filters\expectAdded('wp_get_attachment_image_src')->once()->with(Mockery::type('array'), 10, 2);
+    Filters\expectAdded('wp_calculate_image_srcset')->once()->with(Mockery::type('array'), 10, 5);
+    Filters\expectAdded('wp_generate_attachment_metadata')->once()->with(Mockery::type('array'), 5, 3);
 
     $this->private->register();
 });
