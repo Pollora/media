@@ -144,3 +144,23 @@ it('does not find a private media however the main query reaches it', function (
     'the type and the id of an attached media' => [static fn (int $secret, int $attached): array => ['post_type' => 'attachment', 'p' => $attached], false],
     'with the posts page' => [static fn (int $secret, int $attached, int $page): array => ['attachment_id' => $secret, 'page_id' => $page], true],
 ]);
+
+// The suite runs without themes, as a request that does: `template_redirect` never fires then, and feeds are still printed
+it('holds no private media in the main query of a feed asked for without themes', function (): void {
+    global $wp, $wp_query, $wp_the_query;
+
+    wp_set_current_user(0);
+    $previous = [$wp_query, $wp_the_query];
+
+    try {
+        $wp_query = $wp_the_query = new WP_Query;
+        $wp->main(['attachment_id' => $this->secret, 'feed' => 'rss2', 'withoutcomments' => 1]);
+
+        expect(wp_using_themes())->toBeFalse()
+            ->and($wp_query->is_404())->toBeTrue()
+            ->and($wp_query->posts)->toBe([]);
+    } finally {
+        [$wp_query, $wp_the_query] = $previous;
+        $wp->query_vars = [];
+    }
+});

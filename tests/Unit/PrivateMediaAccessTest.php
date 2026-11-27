@@ -33,14 +33,14 @@ afterEach(function (): void {
     unset($GLOBALS['wp_query'], $GLOBALS['wpdb'], $GLOBALS['post'], $_POST['post_ID']);
 });
 
-it('is hooked by the module, before WordPress redirects the attachment page to the file', function (): void {
+it('is hooked by the module on the main query, with or without themes, before any redirection', function (): void {
     Functions\when('did_action')->justReturn(0);
     Filters\expectAdded('rest_request_before_callbacks')->once()->with(Mockery::type('array'), 10, 3);
     Filters\expectAdded('rest_attachment_query')->once();
     Filters\expectAdded('posts_where')->once()->with(Mockery::type('array'), 10, 2);
     Filters\expectAdded('posts_results')->once()->with(Mockery::type('array'), 10, 2);
     Filters\expectAdded('oembed_request_post_id')->once();
-    Actions\expectAdded('template_redirect')->once()->with(Mockery::type('array'), 0);
+    Actions\expectAdded('wp')->once()->with(Mockery::type('array'), 0);
     Filters\expectAdded('redirect_canonical')->once()->with(Mockery::type('array'), PHP_INT_MAX);
     Actions\expectAdded('wp_ajax_parse-media-shortcode')->once()->with(Mockery::type('array'), 0);
 
@@ -176,7 +176,7 @@ it('redirects as WordPress says when there is no main query', function (): void 
     expect($this->access->canonical('https://client.fr/there'))->toBe('https://client.fr/there');
 });
 
-it('does nothing when `template_redirect` runs with no main query', function (): void {
+it('does nothing when it runs with no main query', function (): void {
     Functions\expect('status_header')->never();
 
     $this->access->attachmentPage();

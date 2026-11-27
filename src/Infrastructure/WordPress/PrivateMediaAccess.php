@@ -30,8 +30,9 @@ final readonly class PrivateMediaAccess
         \add_filter('rest_attachment_query', [$this, 'restQuery'], PHP_INT_MAX);
         \add_filter('posts_where', [$this, 'where'], 10, 2);
         \add_filter('posts_results', [$this, 'results'], 10, 2);
-        // Before `redirect_canonical()`, which sends the attachment page to the URL of the file
-        \add_action('template_redirect', [$this, 'attachmentPage'], 0);
+        // As soon as the main query ran, not on `template_redirect`: that one does not fire without themes, and
+        // feeds are printed all the same. It is also before `redirect_canonical()`
+        \add_action('wp', [$this, 'attachmentPage'], 0);
         \add_filter('oembed_request_post_id', [$this, 'oembed'], PHP_INT_MAX);
         // Last: WordPress redirects to the slug of a media, or to its file, from what the request names
         \add_filter('redirect_canonical', [$this, 'canonical'], PHP_INT_MAX);
