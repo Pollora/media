@@ -43,7 +43,7 @@ final class AttachmentFiles
             return $this->declaredBy($attachmentId, []);
         }
 
-        $site = $this->siteFolder();
+        $site = SiteFolder::current();
         $directory = $site.(dirname($file) === '.' ? '' : dirname($file).'/');
         $files = $attached === '' ? [$site.$file] : [$site.$file, $site.$attached];
 
@@ -71,16 +71,6 @@ final class AttachmentFiles
         $files = [...$files, ...$this->beforeEdit($attachmentId, $directory)];
 
         return $this->declaredBy($attachmentId, array_values(array_unique($files)));
-    }
-
-    /**
-     * The folder of the current site of a network (`sites/2/`), empty for the main site and a single one.
-     */
-    private function siteFolder(): string
-    {
-        $base = Cast::text(\wp_get_upload_dir()['basedir'] ?? '');
-
-        return str_starts_with($base, StreamWrapper::ROOT.'/') ? substr($base, strlen(StreamWrapper::ROOT) + 1).'/' : '';
     }
 
     /**
@@ -131,7 +121,7 @@ final class AttachmentFiles
             $files[] = $directory.$name;
 
             // The entries of a previous original are `full-orig` and `full-{time of the edit}`
-            if ($this->declared instanceof \Closure && $this->siteFolder() === '' && is_array($backup) && str_starts_with((string) $key, 'full-')) {
+            if ($this->declared instanceof \Closure && SiteFolder::current() === '' && is_array($backup) && str_starts_with((string) $key, 'full-')) {
                 $files = [...$files, ...($this->declared)(['file' => $directory.$name, 'width' => $backup['width'] ?? null, 'height' => $backup['height'] ?? null], $attachmentId)];
             }
         }

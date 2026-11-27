@@ -123,7 +123,8 @@ final class PrivateMedia
         /** @var \wpdb|null $wpdb The global WordPress sets, which has no declared type */
         global $wpdb;
 
-        if (! function_exists('get_post_meta') || ! is_object($wpdb)) {
+        // On a site of a network, the database does not know the media of the other sites, whose files the path may be
+        if (! function_exists('get_post_meta') || ! is_object($wpdb) || SiteFolder::current() !== '') {
             return true;
         }
 

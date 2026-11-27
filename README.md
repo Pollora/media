@@ -201,6 +201,8 @@ wp pollora media thumbs export --driver=imgproxy          # the configuration to
 
 For Bunny, the classes are read, merged by name and written back: the ones you made are kept, nothing is deleted, and the forced classes setting is never changed. The merge matters: Bunny replaces the whole list of classes with the one it is sent. The access key is only ever sent in the `AccessKey` header. imgproxy has no API for presets: the command prints `IMGPROXY_PRESETS`, `IMGPROXY_ONLY_PRESETS=true`, `IMGPROXY_MAX_SRC_RESOLUTION` (in megapixels) and `IMGPROXY_ALLOWED_SOURCES`, never the key or the salt.
 
+**Networks.** The declared sizes are made for the main site only: another site gets the sizes of WordPress, and the original under a declared name. A network whose sites do not upload under `sites/N` (created before WordPress 3.5, or with an `upload_path` of its own) shares the root of the library, which is not supported: its sites can overwrite each other's files, and deleting one deletes nothing from the disk.
+
 ## Private media
 
 A media is private when its post meta `_pollora_media_private` is `1`, or when the `pollora/media/is_private` filter says so. A private media is served through a signed URL (`Flysystem`'s `temporaryUrl()`: an S3 pre-signed URL) that expires after `POLLORA_MEDIA_PRIVATE_EXPIRY` (`+6 hours` by default). The flag is read with the attachment and asked once per media in a request: the signature is computed for private media only, and no call to the disk is made to tell a private media from a public one.
@@ -256,7 +258,7 @@ for id in $(wp post list --post_type=attachment --post_status=any --field=ID); d
 done
 ```
 
-On a network, run the loops once per site (`--url=<site>`). In Pollora, the Artisan commands of the framework do the same. Then run `wp pollora media thumbs prune --execute`, which deletes the files of the sizes that were changed or removed since (no command knows which media they were made of), and purge the CDN, which may keep what it already read. Run the first loop again after a `migrate`: files copied from a local folder keep the visibility they had there.
+On a network, run the loops once per site (`--url=<site>`), and `thumbs prune` on the main site only. In Pollora, the Artisan commands of the framework do the same. Then run `wp pollora media thumbs prune --execute`, which deletes the files of the sizes that were changed or removed since (no command knows which media they were made of), and purge the CDN, which may keep what it already read. Run the first loop again after a `migrate`: files copied from a local folder keep the visibility they had there.
 
 ## Commands
 

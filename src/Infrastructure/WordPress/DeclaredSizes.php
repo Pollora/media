@@ -208,7 +208,7 @@ final class DeclaredSizes
      */
     public function downsize(mixed $short, int $attachmentId, mixed $size): mixed
     {
-        if ($short !== false || ! is_string($size) || ! isset($this->known()[$size])) {
+        if ($short !== false || ! is_string($size) || ! isset($this->known()[$size]) || SiteFolder::current() !== '') {
             return $short;
         }
 
@@ -244,7 +244,7 @@ final class DeclaredSizes
      */
     public function srcset(array|false $sources, array $sizeArray, string $imageSrc, array $imageMeta, int $attachmentId): array|false
     {
-        if ($sources === false || ! $this->isImage($imageMeta)) {
+        if ($sources === false || ! $this->isImage($imageMeta) || SiteFolder::current() !== '') {
             return $sources;
         }
 
@@ -284,7 +284,9 @@ final class DeclaredSizes
      */
     public function make(array $metadata, ImageSizeSpec $spec, ?FocalPoint $focal = null): ?array
     {
-        if ($this->isGif($metadata)) {
+        // The declared sizes are not made for a site of a network: the metadata has no folder of the site, so the
+        // paths would be those of the main site
+        if ($this->isGif($metadata) || SiteFolder::current() !== '') {
             return null;
         }
 
@@ -396,7 +398,7 @@ final class DeclaredSizes
      */
     public function isMakeable(array $metadata): bool
     {
-        return $this->isImage($metadata) && ! $this->isGif($metadata);
+        return $this->isImage($metadata) && ! $this->isGif($metadata) && SiteFolder::current() === '';
     }
 
     /**
