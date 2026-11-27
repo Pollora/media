@@ -64,6 +64,7 @@ final class DeclaredSizes
         \add_filter('wp_generate_attachment_metadata', [$this, 'generate'], 20, 3);
         \add_filter('wp_update_attachment_metadata', [$this, 'remake'], 20, 2);
         \add_filter('image_downsize', [$this, 'downsize'], 10, 3);
+        \add_filter('wp_get_attachment_metadata', [$this, 'withoutForeignSizes'], 10, 1);
         \add_filter('wp_calculate_image_srcset', [$this, 'srcset'], 5, 5);
 
         if ($this->focalPoints instanceof FocalPoints) {
@@ -152,7 +153,28 @@ final class DeclaredSizes
      */
     public function withoutDeclared(array $wordpressSizes): array
     {
-        return array_diff_key($wordpressSizes, $this->known());
+        // A site of a network gets no declared size: WordPress keeps making its own under those names
+        return SiteFolder::current() === '' ? array_diff_key($wordpressSizes, $this->known()) : $wordpressSizes;
+    }
+
+    /**
+     * Up to 0.10.0, an image uploaded on a site of a network could record a declared size, whose file is one of
+     * the main site. There is none under the folder of the site: WordPress is not told of it, and serves a size it has.
+     *
+     * @internal Callback of `wp_get_attachment_metadata`
+     */
+    public function withoutForeignSizes(mixed $metadata): mixed
+    {
+        if (! is_array($metadata) || ! is_array($metadata['sizes'] ?? null) || SiteFolder::current() === '') {
+            return $metadata;
+        }
+
+        $metadata['sizes'] = array_filter(
+            $metadata['sizes'],
+            fn (mixed $size): bool => ! is_array($size) || $this->sizes->names()->parse(Cast::text($size['file'] ?? '')) === null,
+        );
+
+        return $metadata;
     }
 
     /**
