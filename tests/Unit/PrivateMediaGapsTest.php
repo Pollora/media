@@ -91,11 +91,64 @@ it('lists the files WordPress keeps of an image before its edit, and the compani
     ]);
 });
 
+it('lists once each file of the metadata and of the attached file when they differ, as during an edit', function (): void {
+    $this->meta[7]['_wp_attached_file'] = '2026/10/photo-e1.jpg';
+    $this->metadata[7] = ['file' => '2026/10/photo.jpg', 'sizes' => ['a' => ['file' => 'photo.jpg']]];
+
+    expect((new AttachmentFiles)->for(7))->toBe(['2026/10/photo.jpg', '2026/10/photo-e1.jpg']);
+});
+
+it('asks for the declared sizes of each original kept before an edit, with its dimensions, past a broken entry', function (): void {
+    $this->meta[7] = [
+        '_wp_attached_file' => '2026/10/photo-e2.jpg',
+        '_wp_attachment_backup_sizes' => [
+            'broken' => 'not a size',
+            'full-orig' => ['file' => 'photo.jpg', 'width' => 3000, 'height' => 2000],
+            'full-1700000000000' => ['file' => 'photo-e1.jpg', 'width' => 2000, 'height' => 3000],
+            'medium-orig' => ['file' => 'photo-300x200.jpg', 'width' => 300, 'height' => 200],
+            12 => ['file' => 'photo-12.jpg'],
+        ],
+    ];
+    $asked = [];
+    $declared = function (array $metadata) use (&$asked): array {
+        $asked[] = $metadata;
+
+        return [];
+    };
+
+    (new AttachmentFiles($declared))->for(7);
+
+    expect($asked)->toBe([
+        [],
+        ['file' => '2026/10/photo.jpg', 'width' => 3000, 'height' => 2000],
+        ['file' => '2026/10/photo-e1.jpg', 'width' => 2000, 'height' => 3000],
+    ]);
+});
+
 it('leaves out an attached file that is not a path of the library', function (string $attached): void {
     $this->meta[7]['_wp_attached_file'] = $attached;
 
     expect((new AttachmentFiles)->for(7))->toBe([]);
 })->with(['/var/www/outside.pdf', 'https://elsewhere.test/outside.pdf']);
+
+it('finds the files of a media of a site of a network in the folder of that site', function (): void {
+    Functions\when('wp_get_upload_dir')->justReturn(['basedir' => 'pollora://uploads/sites/2']);
+    $this->meta[7] = [
+        '_wp_attached_file' => '2026/10/photo.jpg',
+        '_wp_attachment_backup_sizes' => ['full-orig' => ['file' => 'old.jpg', 'width' => 3000, 'height' => 2000]],
+    ];
+    $this->metadata[7] = ['file' => '2026/10/photo.jpg', 'sizes' => ['thumbnail' => ['file' => 'photo-150x150.jpg']]];
+    Filters\expectApplied('pollora/media/attachment_files')->andReturn(['sites/2/2026/10/photo.webp']);
+    // A declared size would be looked for in the folder of the main site: none is
+    $declared = static fn (): array => ['2026/10/the-main-site.webp'];
+
+    expect((new AttachmentFiles($declared))->for(7))->toBe([
+        'sites/2/2026/10/photo.jpg',
+        'sites/2/2026/10/photo-150x150.jpg',
+        'sites/2/2026/10/old.jpg',
+        'sites/2/2026/10/photo.webp',
+    ]);
+});
 
 it('makes private the files a save of the metadata of a private media tells of', function (): void {
     $this->meta[7] = [PrivateMedia::META => '1', '_wp_attached_file' => '2026/10/photo-e1.jpg'];
@@ -189,6 +242,20 @@ it('repairs a private media left public with the visibility command', function (
     expect($this->storage->visibility('2026/10/doc.pdf'))->toBe('private');
 });
 
+it('warms the sizes that follow one that is there already', function (): void {
+    $sizes = new ImageSizes(fn (): string => 'secret-key');
+    $sizes->add('card')->cover(600, 400);
+    $sizes->add('wide')->scale(width: 1600);
+    $metadata = ['file' => '2026/10/photo.jpg', 'width' => 3000, 'height' => 2000, 'sizes' => []];
+    $this->metadata[7] = $metadata;
+    $declared = new DeclaredSizes($sizes, $this->config, $this->storage, new FakeImageProcessor($this->disk->storage));
+    ($this->put)('2026/10/photo.jpg', $declared->fileFor($metadata, $sizes->get('card')));
+    Functions\when('get_posts')->justReturn([7]);
+    Functions\when('wp_update_attachment_metadata')->justReturn(true);
+
+    expect((new SizeWarmer($declared, $this->storage))->warm()['made'])->toBe(1);
+});
+
 describe('the fallback route', function (): void {
     beforeEach(function (): void {
         $this->sizes = new ImageSizes(fn (): string => 'secret-key');
@@ -208,6 +275,13 @@ describe('the fallback route', function (): void {
     afterEach(function (): void {
         array_map(unlink(...), glob($this->lockDir.'/*') ?: []);
         is_dir($this->lockDir) && rmdir($this->lockDir);
+    });
+
+    it('serves the file of a size that is there as it is, without making it again', function (): void {
+        $this->disk->storage->write('2026/10/photo.jpg', 'original');
+        $this->disk->storage->write($this->key, 'made before');
+
+        expect(stream_get_contents(($this->service)(false)->serve($this->key)->body))->toBe('made before');
     });
 
     it('does not serve the file of a size that is there when the media is private', function (): void {
@@ -251,6 +325,8 @@ describe('the media a file belongs to', function (): void {
 
             public string $last_error = '';
 
+            public ?string $attached = null;
+
             public ?string $beforeEdit = '7';
 
             public string $failure = '';
@@ -268,7 +344,7 @@ describe('the media a file belongs to', function (): void {
             public function get_var(string $query): ?string
             {
                 if (! str_contains($query, '_wp_attachment_backup_sizes')) {
-                    return null;
+                    return $this->attached;
                 }
 
                 $this->last_error = $this->failure;
@@ -285,6 +361,12 @@ describe('the media a file belongs to', function (): void {
     it('is private when the file is the one a private image had before its edit', function (): void {
         expect($this->private->isPrivateFile('2026/10/my_photo.jpg'))->toBeTrue()
             ->and($GLOBALS['wpdb']->values)->toBe(['wp_postmeta', 'wp_postmeta', '%"my\\_photo.jpg"%', '2026/10/%']);
+    });
+
+    it('is not looked for among the files before an edit when it is the attached file of a media', function (): void {
+        $GLOBALS['wpdb']->attached = '8';
+
+        expect($this->private->isPrivateFile('2026/10/photo.jpg'))->toBeFalse();
     });
 
     it('is public when no media had the file', function (): void {

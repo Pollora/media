@@ -256,7 +256,7 @@ for id in $(wp post list --post_type=attachment --post_status=any --field=ID); d
 done
 ```
 
-In Pollora, the Artisan commands of the framework do the same. Then run `wp pollora media thumbs prune --execute`, which deletes the files of the sizes that were changed or removed since (no command knows which media they were made of), and purge the CDN, which may keep what it already read. Run the first loop again after a `migrate`: files copied from a local folder keep the visibility they had there.
+On a network, run the loops once per site (`--url=<site>`). In Pollora, the Artisan commands of the framework do the same. Then run `wp pollora media thumbs prune --execute`, which deletes the files of the sizes that were changed or removed since (no command knows which media they were made of), and purge the CDN, which may keep what it already read. Run the first loop again after a `migrate`: files copied from a local folder keep the visibility they had there.
 
 ## Commands
 

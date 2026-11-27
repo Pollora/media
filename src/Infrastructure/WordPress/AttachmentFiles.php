@@ -14,6 +14,9 @@ use Pollora\Media\Infrastructure\Cast;
  *
  * A media that is not an image (PDF, archive, video, audio) has no file in its
  * metadata: its original is the attached file.
+ *
+ * WordPress records the files of a site of a network relative to the folder of that site: its folder is put
+ * back, except before what a plugin declares, which is relative to the library already.
  */
 final class AttachmentFiles
 {
@@ -40,8 +43,9 @@ final class AttachmentFiles
             return $this->declaredBy($attachmentId, []);
         }
 
-        $directory = dirname($file) === '.' ? '' : dirname($file).'/';
-        $files = $attached === '' ? [$file] : [$file, $attached];
+        $site = $this->siteFolder();
+        $directory = $site.(dirname($file) === '.' ? '' : dirname($file).'/');
+        $files = $attached === '' ? [$site.$file] : [$site.$file, $site.$attached];
 
         foreach ((array) ($metadata['sizes'] ?? []) as $size) {
             $name = $this->fileOf($size);
@@ -59,13 +63,24 @@ final class AttachmentFiles
             }
         }
 
-        if ($this->declared instanceof \Closure) {
+        // The declared sizes are not made for a site of a network: their paths would be those of the main site
+        if ($this->declared instanceof \Closure && $site === '') {
             $files = [...$files, ...($this->declared)($metadata, $attachmentId)];
         }
 
         $files = [...$files, ...$this->beforeEdit($attachmentId, $directory)];
 
         return $this->declaredBy($attachmentId, array_values(array_unique($files)));
+    }
+
+    /**
+     * The folder of the current site of a network (`sites/2/`), empty for the main site and a single one.
+     */
+    private function siteFolder(): string
+    {
+        $base = Cast::text(\wp_get_upload_dir()['basedir'] ?? '');
+
+        return str_starts_with($base, StreamWrapper::ROOT.'/') ? substr($base, strlen(StreamWrapper::ROOT) + 1).'/' : '';
     }
 
     /**
@@ -116,7 +131,7 @@ final class AttachmentFiles
             $files[] = $directory.$name;
 
             // The entries of a previous original are `full-orig` and `full-{time of the edit}`
-            if ($this->declared instanceof \Closure && is_array($backup) && str_starts_with((string) $key, 'full-')) {
+            if ($this->declared instanceof \Closure && $this->siteFolder() === '' && is_array($backup) && str_starts_with((string) $key, 'full-')) {
                 $files = [...$files, ...($this->declared)(['file' => $directory.$name, 'width' => $backup['width'] ?? null, 'height' => $backup['height'] ?? null], $attachmentId)];
             }
         }

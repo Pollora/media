@@ -20,6 +20,8 @@ use Brain\Monkey;
 pest()->beforeEach(function (): void {
     Monkey\setUp();
     Monkey\Functions\stubTranslationFunctions();
+    // A single site: the module's folder is the root of the library. A test of a network stubs it again.
+    Monkey\Functions\when('wp_get_upload_dir')->justReturn(['basedir' => 'pollora://uploads']);
 })->afterEach(function (): void {
     if ($container = Mockery::getContainer()) {
         $this->addToAssertionCount($container->mockery_getExpectationCount());
