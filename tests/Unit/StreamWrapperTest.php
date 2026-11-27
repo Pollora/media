@@ -503,3 +503,27 @@ it('removes its local copies when the process ends', function (): void {
         ->and(implode('', $output))->toBe((string) strlen($marker))
         ->and(localCopiesOf($marker))->toBe([]);
 });
+
+it('does not take a dot or a backslash spelling of the root for a folder, which would delete the whole library', function (string $url): void {
+    $this->disk->storage->write('2026/10/a.jpg', 'x');
+
+    set_error_handler(static fn (): bool => true);
+
+    try {
+        $removed = rmdir($url);
+    } finally {
+        restore_error_handler();
+    }
+
+    expect($removed)->toBeFalse()
+        ->and(file_exists($this->disk->root.'/2026/10/a.jpg'))->toBeTrue()
+        ->and(is_dir($this->disk->root))->toBeTrue();
+})->with([
+    'the root of the uploads' => ['pollora://uploads'],
+    'the bare scheme' => ['pollora://'],
+    'a dot' => ['pollora://.'],
+    'a dot under uploads' => ['pollora://uploads/.'],
+    'dots and slashes' => ['pollora://uploads/././/'],
+    'a backslash' => ['pollora://uploads/\\'],
+    'a climb written with backslashes' => ['pollora://uploads/2026\\..'],
+]);
