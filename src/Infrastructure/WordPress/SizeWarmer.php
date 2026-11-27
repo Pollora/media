@@ -92,6 +92,7 @@ final readonly class SizeWarmer
                 continue;
             }
 
+            $this->declared->protect($id, $this->declared->fileFor($metadata, $spec, $focal));
             $metadata['sizes'][$spec->name] = $entry;
             $report['made']++;
             $changed = true;

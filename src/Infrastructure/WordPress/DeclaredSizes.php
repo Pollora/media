@@ -42,7 +42,7 @@ final class DeclaredSizes
     private array $focalFiles = [];
 
     /**
-     * @param  (Closure(int): bool)|null  $isPrivate  Whether an attachment is private: a private media never goes to a service that makes the sizes
+     * @param  (Closure(int): bool)|null  $isPrivate  Whether an attachment is private: a private media never goes to a service that makes the sizes, and its files are private
      */
     public function __construct(
         private readonly ImageSizes $sizes,
@@ -139,7 +139,7 @@ final class DeclaredSizes
             return;
         }
 
-        $remade = $this->withEagerSizes($metadata, $this->focalOf($id));
+        $remade = $this->withEagerSizes($metadata, $id, $this->focalOf($id));
 
         if ($remade !== $metadata) {
             \wp_update_attachment_metadata($id, $remade);
@@ -168,7 +168,7 @@ final class DeclaredSizes
             return $metadata;
         }
 
-        return $this->withEagerSizes($metadata, $this->focalOf($attachmentId));
+        return $this->withEagerSizes($metadata, $attachmentId, $this->focalOf($attachmentId));
     }
 
     /**
@@ -198,7 +198,7 @@ final class DeclaredSizes
             return $metadata;
         }
 
-        return $this->withEagerSizes($metadata, $this->focalOf($attachmentId));
+        return $this->withEagerSizes($metadata, $attachmentId, $this->focalOf($attachmentId));
     }
 
     /**
@@ -310,6 +310,25 @@ final class DeclaredSizes
     }
 
     /**
+     * Makes a file just made of a private media private on the disk: it is written with the visibility the disk
+     * gives every file. A disk that refuses is reported, and does not fail what made the file.
+     *
+     * @param  string  $file  The path of the file, relative to the library
+     */
+    public function protect(int $attachmentId, string $file): void
+    {
+        if (! $this->isPrivate instanceof Closure || ! ($this->isPrivate)($attachmentId)) {
+            return;
+        }
+
+        try {
+            $this->storage->setVisibility($file, 'private');
+        } catch (Throwable $throwable) {
+            \error_log(sprintf('pollora/media: %s of a private media was not made private: %s', $file, $throwable->getMessage()));
+        }
+    }
+
+    /**
      * The path of the file a size makes of an original, relative to the library.
      *
      * @param  array<string, mixed>  $metadata
@@ -382,7 +401,7 @@ final class DeclaredSizes
      * @param  array<string, mixed>  $metadata
      * @return array<string, mixed>
      */
-    private function withEagerSizes(array $metadata, ?FocalPoint $focal = null): array
+    private function withEagerSizes(array $metadata, int $attachmentId, ?FocalPoint $focal = null): array
     {
         foreach ($this->known() as $spec) {
             if (! $spec->eager || ! $this->driverFor($spec->focusedOn($focal))->makesFiles()) {
@@ -392,6 +411,7 @@ final class DeclaredSizes
             $entry = $this->make($metadata, $spec, $focal);
 
             if ($entry !== null) {
+                $this->protect($attachmentId, $this->fileFor($metadata, $spec, $focal));
                 $sizes = is_array($metadata['sizes'] ?? null) ? $metadata['sizes'] : [];
                 $sizes[$spec->name] = $entry;
                 $metadata['sizes'] = $sizes;
