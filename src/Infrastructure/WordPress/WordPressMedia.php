@@ -90,6 +90,7 @@ final class WordPressMedia
         \add_action('deleted_post', [$this, 'deletedPost'], 10, 2);
         \add_filter('wpmu_delete_blog_upload_dir', [$this, 'uploadDirToDelete'], PHP_INT_MAX);
         $this->private->register();
+        (new PrivateMediaAccess($this->private))->register();
         $this->focalPoints->register();
         $this->declared->register();
 
