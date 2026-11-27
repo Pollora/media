@@ -175,6 +175,12 @@ it('redirects as WordPress says when there is no main query', function (): void 
     expect($this->access->canonical('https://client.fr/there'))->toBe('https://client.fr/there');
 });
 
+it('does nothing when `template_redirect` runs with no main query', function (): void {
+    Functions\expect('status_header')->never();
+
+    $this->access->attachmentPage();
+});
+
 it('renders no media shortcode for a signed-in user who writes nothing', function (?int $post, array $caps, bool $refused): void {
     $this->caps = $caps;
     if ($post !== null) {

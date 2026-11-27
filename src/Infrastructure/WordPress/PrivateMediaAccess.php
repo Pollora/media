@@ -135,10 +135,10 @@ final readonly class PrivateMediaAccess
      */
     public function attachmentPage(): void
     {
-        /** @var \WP_Query $wp_query The main query */
+        /** @var \WP_Query|null $wp_query The main query */
         global $wp_query;
 
-        if ((! $wp_query->is_singular && ! $wp_query->is_attachment) || ! $this->withholds($wp_query)) {
+        if (! $wp_query instanceof \WP_Query || (! $wp_query->is_singular && ! $wp_query->is_attachment) || ! $this->withholds($wp_query)) {
             return;
         }
 
