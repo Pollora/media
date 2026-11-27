@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Next version: 0.11.0.
+## [0.10.1] - 2026-11-27
+
+A security release. Every version before it is affected: upgrade, then repair what is already on the disk. Read *Changed* first: some behaviour changes.
 
 ### Security
 
@@ -39,6 +41,7 @@ Stream wrapper:
 
 Behaviour changes to check before upgrading:
 
+- **WordPress 6.2 or later** is required: the database queries use the `%i` placeholder
 - **REST**: for a user without `upload_files` who cannot edit it, a private media answers `401` or `403` on `/wp/v2/media/{id}`, and is left out of the collection and of `_embed`. A headless front-end that reads private media anonymously, or a custom role that relied on it, has to authenticate or be given the capability
 - **Attachment page and oEmbed**: for the same users, the attachment page of a private media, its embed and its feed are not found, and oEmbed answers `404`. A plugin that gates a download through that page has to give its users `edit_post` on the media, or serve it elsewhere
 - **Shortcode preview**: `parse-media-shortcode` is refused to a user without `upload_files` who names no post they can edit
@@ -46,10 +49,11 @@ Behaviour changes to check before upgrading:
 - **Networks**: on a site other than the main one, the fallback route serves nothing, and `wp pollora media thumbs prune` refuses to run
 - **Networks**: when the uploads of a deleted site are the whole library, its files stay on the disk
 - **Fallback route**: a size whose original is no longer on the disk is a `404`, even when its file exists. The route asks the database and the disk for a size already made, where it only asked the disk
-- Making a media private or public now changes the files kept of it before its edits too, and `pollora/media/deleted` and `wp pollora media files` list them
+- **Larger file list**: the files of a media now include the file of a media that is not an image, the attached file when it differs from the one of the metadata, the companions WordPress records and the files kept from before an edit. Making a media private or public changes them all, `wp pollora media files` lists them, and the `$paths` of the `pollora/media/deleted` action (and the `MediaDeleted` event of an application that relays it) holds them
+- **`wp pollora media visibility` can report new failures**: a file WordPress still records for a media but that is no longer on the disk, such as one kept from before an edit, is reported as not changed, and the command then exits with `1`. A script that stops on a failure has to expect it
 - Saving the metadata of a private media sets the visibility of each of its files, one call to the disk per file
 - PHPStan runs at level 10. A value without a type from WordPress, WP-CLI, a filter or a constant that is neither a scalar nor stringable now reads as `''` or `0`
-- `UrlReplacement` and the private media lookup pass table and column names to `$wpdb->prepare()` as `%i` identifiers (WordPress 6.2 or later)
+- `UrlReplacement` and the private media lookup pass table and column names to `$wpdb->prepare()` as `%i` identifiers
 
 ### Fixed
 
