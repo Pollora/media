@@ -92,11 +92,19 @@ final readonly class ThumbnailService
      */
     private function produce(string $key, string $original, array $parsed, ImageSizeSpec $spec): ThumbnailResult
     {
-        if ($this->storage->exists($key)) {
+        $made = $this->storage->exists($key);
+
+        // Also for a file already there: this route reads the disk with the credentials of the site, and what it
+        // answers is cached for everyone
+        if (($this->isPrivate)($original)) {
+            return ThumbnailResult::notFound();
+        }
+
+        if ($made) {
             return $this->file($key, $parsed['extension']);
         }
 
-        if (strtolower(pathinfo($original, PATHINFO_EXTENSION)) === 'gif' || ! $this->storage->exists($original) || ($this->isPrivate)($original)) {
+        if (strtolower(pathinfo($original, PATHINFO_EXTENSION)) === 'gif' || ! $this->storage->exists($original)) {
             return ThumbnailResult::notFound();
         }
 
@@ -179,7 +187,9 @@ final readonly class ThumbnailService
 
             $name = basename($entry['path']);
 
-            if (preg_match('/^'.preg_quote($parsed['stem'], '/').'-(?:[a-z0-9_]+-)?(\d+)x(\d+)(?:-f\d{4}_\d{4})?(?:-[0-9a-f]{12})?\.(jpe?g|png|webp|avif)$/D', $name, $match) === 1) {
+            // A size of WordPress is `stem-WxH`, one of the module has a name and a signature. A word between the stem
+            // and the dimensions without a signature is the name of another media, which may be private.
+            if (preg_match('/^'.preg_quote($parsed['stem'], '/').'-(?:(?:[a-z0-9_]+(?:-\d+w)?-)(?=\d+x\d+(?:-f\d{4}_\d{4})?-[0-9a-f]{12}\.))?(\d+)x\d+(?:-f\d{4}_\d{4})?(?:-[0-9a-f]{12})?\.(?:jpe?g|png|webp|avif)$/D', $name, $match) === 1) {
                 $candidates[$entry['path']] = (int) $match[1];
             }
         }

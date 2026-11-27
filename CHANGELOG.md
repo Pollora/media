@@ -14,8 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Security: a private media that is not an image (PDF, archive, video, audio) was never made private on the disk, neither at upload nor by `wp pollora media visibility --private`, which reported a success with no file changed
+- Security: the files written after a media was made private (an edit in the media library, sizes made later, the new media the block editor saves a crop or a rotation as) were left public. They are made private when the metadata is saved, and the copy made by the editor is private
+- Security: the files WordPress keeps of an image before its edit, and its other companions (`source_image`, `animated_video`, `animated_video_poster`), did not follow the visibility of the media
+- Security: the fallback route served the file of a size of a private media when that file existed, and made or served sizes of the original a private image had before its edit
+- Security: while the server is saturated, the fallback route could answer with a size of another media whose name starts like the one asked for, private or not
+- Security: `thumbs warm` leaves the sizes that exist of a private media private
+
 - Security: the sizes of a private media made at upload, when its image is edited, when its focal point moves or by `thumbs warm` were left with the default visibility of the disk, so readable by their public URL on an object store. They are now made private
 - Security: `rmdir('pollora://uploads/.')`, `pollora://.` and spellings with a backslash deleted the whole media library, because the disk reads them as its root after the wrapper had taken them for a folder. `.` segments and backslashes are now resolved by the wrapper first
+- Repairing existing sites: run `wp pollora media visibility <id> --private` for each private media, then `wp pollora media thumbs prune --execute`, and purge the CDN. See *Repairing media left public* in the README
 - Development only: `antecedent/patchwork` is required at commit `d588654` of its `master` branch (antecedent/patchwork#235), aliased as 2.2.6, so that Pest mutants are no longer counted as caught when tests hang. This pin is temporary until the next Patchwork release
 - A file is treated as private when the database query that looks its media up fails, instead of public
 - A personal data export archive that cannot be read is no longer copied to the disk as an empty file before a `TypeError`: `PrivacyExportFailedException` is thrown and the disk is left alone

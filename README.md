@@ -89,7 +89,8 @@ add_filter('pollora/media/filesystem', fn () => new Filesystem(new SftpAdapter(/
 | `wp_privacy_exports_dir`, `wp_privacy_exports_url`, `wp_privacy_personal_data_export_file_created`, `wp_privacy_delete_old_export_files` | The personal data export builds its archive locally (`ZipArchive` cannot write to a wrapper), copies it to the disk, links it through the public URL, and the old archives are deleted from the disk |
 
 | `wp_get_attachment_url`, `wp_get_attachment_image_src`, `wp_calculate_image_srcset` | Private media only: the URL, the URL of a size and every source of a `srcset` are signed and expire. A public media keeps its plain URL, and nothing is asked of the disk to tell them apart |
-| `wp_generate_attachment_metadata` | A media created private (see below) is private on the disk from the start |
+| `wp_generate_attachment_metadata` | A media created private (see below) is made private on the disk |
+| `wp_update_attachment_metadata`, `wp_edited_image_metadata` | Private media only: the files written since are made private, and the copy the editor makes of a private image is private |
 
 The `pollora://` wrapper sends a file to the disk when its stream is closed, in one write. Directories do not exist on an object store, so they are virtual and answer without asking the disk (a path with an extension is a file); what is asked about a file is remembered for the rest of the request. A file written or read during a request, up to 16 MiB, is also kept in a local copy until the request ends: WordPress reads an uploaded image again for its size, its EXIF data, its sizes and its metadata, and none of it goes back to the disk. One upload of an image with nine sizes costs ten writes and a handful of existence checks; a read of the original, a stat or a listing never happens. Both the GD and the Imagick editors of WordPress work on the wrapper as they are.
 
@@ -233,6 +234,29 @@ Hooks to build on it:
 | `pollora/media/visibility_changed` (action) | `($attachmentId, $private)`: a media changed visibility. Used to audit changes or purge a CDN, in a package of its own |
 
 A disk that cannot sign a URL (a plain local disk) serves the plain URL of a private media, rather than a broken one: a private media needs an object store, or a signature of your own through `pollora/media/signed_url`.
+
+A file written for a media that is already private is written with the visibility of the disk, then made private when the metadata of the media is saved. A file a plugin writes without saving the metadata stays as written: declare it with `pollora/media/attachment_files` and run the command above. A flag set directly in the post meta, or a filter whose answer changes, does not touch the disk by itself either.
+
+Visibility is the one the disk keeps for each file (on S3, the ACL of the object). A bucket with ACLs disabled (*Bucket owner enforced*), a bucket policy or a CDN that makes every object public, or a provider without object ACLs keeps a private media readable by its plain URL, whatever the module does.
+
+### Repairing media left public
+
+Up to 0.10.0, some files of private media were left public (see the CHANGELOG). Making each private media private again changes every file of it, and can be repeated:
+
+```bash
+# The media flagged private
+for id in $(wp post list --post_type=attachment --post_status=any --meta_key=_pollora_media_private --meta_value=1 --field=ID); do
+  wp pollora media visibility "$id" --private
+done
+
+# The media private by a `pollora/media/is_private` rule only. The command also flags them, which a rule that
+# lets a media become public again has to take into account
+for id in $(wp post list --post_type=attachment --post_status=any --field=ID); do
+  wp pollora media files "$id" | grep -q "Media $id is private" && wp pollora media visibility "$id" --private
+done
+```
+
+In Pollora, the Artisan commands of the framework do the same. Then run `wp pollora media thumbs prune --execute`, which deletes the files of the sizes that were changed or removed since (no command knows which media they were made of), and purge the CDN, which may keep what it already read. Run the first loop again after a `migrate`: files copied from a local folder keep the visibility they had there.
 
 ## Commands
 

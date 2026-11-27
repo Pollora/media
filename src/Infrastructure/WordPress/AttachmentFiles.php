@@ -8,32 +8,40 @@ use Pollora\Media\Infrastructure\Cast;
 
 /**
  * Every file of a media on the disk: the original, each size, the original
- * image of a scaled one, and the files a plugin keeps next to it
+ * image of a scaled one and the other companions WordPress records, what it keeps
+ * of an image before its edit, and the files a plugin keeps next to it
  * (`pollora/media/attachment_files`). Paths are relative to the library.
+ *
+ * A media that is not an image (PDF, archive, video, audio) has no file in its
+ * metadata: its original is the attached file.
  */
 final class AttachmentFiles
 {
+    /** The metadata entries that name a file kept beside the original. */
+    private const array COMPANIONS = ['original_image', 'source_image', 'animated_video', 'animated_video_poster', 'thumb'];
+
     /**
      * @param  (\Closure(array<string, mixed>, int): list<string>)|null  $declared  The files of the declared sizes that exist for an original, with its metadata and its id
      */
     public function __construct(private readonly ?\Closure $declared = null) {}
 
     /**
+     * @param  array<array-key, mixed>|null  $metadata  The metadata to read the files from, when it is about to be saved. Default: the saved one
      * @return list<string>
      */
-    public function for(int $attachmentId): array
+    public function for(int $attachmentId, ?array $metadata = null): array
     {
-        $metadata = \wp_get_attachment_metadata($attachmentId);
-        $metadata = is_array($metadata) ? $metadata : [];
-
-        $file = (string) ($metadata['file'] ?? '');
+        $metadata ??= \wp_get_attachment_metadata($attachmentId);
+        $metadata = $this->named(is_array($metadata) ? $metadata : []);
+        $attached = $this->attachedFile($attachmentId);
+        $file = Cast::text($metadata['file'] ?? '') ?: $attached;
 
         if ($file === '') {
             return $this->declaredBy($attachmentId, []);
         }
 
         $directory = dirname($file) === '.' ? '' : dirname($file).'/';
-        $files = [$file];
+        $files = $attached === '' ? [$file] : [$file, $attached];
 
         foreach ((array) ($metadata['sizes'] ?? []) as $size) {
             $name = $this->fileOf($size);
@@ -43,15 +51,77 @@ final class AttachmentFiles
             }
         }
 
-        if (isset($metadata['original_image'])) {
-            $files[] = $directory.$metadata['original_image'];
+        foreach (self::COMPANIONS as $companion) {
+            $name = Cast::text($metadata[$companion] ?? '');
+
+            if ($name !== '') {
+                $files[] = $directory.$name;
+            }
         }
 
         if ($this->declared instanceof \Closure) {
             $files = [...$files, ...($this->declared)($metadata, $attachmentId)];
         }
 
+        $files = [...$files, ...$this->beforeEdit($attachmentId, $directory)];
+
         return $this->declaredBy($attachmentId, array_values(array_unique($files)));
+    }
+
+    /**
+     * Attachment metadata, whose keys are names: the same array, typed as such.
+     *
+     * @param  array<array-key, mixed>  $metadata
+     * @return array<string, mixed>
+     */
+    private function named(array $metadata): array
+    {
+        $named = [];
+
+        foreach ($metadata as $name => $value) {
+            $named[(string) $name] = $value;
+        }
+
+        return $named;
+    }
+
+    /**
+     * The attached file, when it is a path of the library: not one outside the uploads folder, nor a URL.
+     */
+    private function attachedFile(int $attachmentId): string
+    {
+        $file = Cast::text(\get_post_meta($attachmentId, '_wp_attached_file', true));
+
+        return str_starts_with($file, '/') || str_contains($file, '://') ? '' : $file;
+    }
+
+    /**
+     * What WordPress keeps to restore an edited image: the previous originals and sizes, and the declared
+     * sizes that were made of those originals.
+     *
+     * @return list<string>
+     */
+    private function beforeEdit(int $attachmentId, string $directory): array
+    {
+        $backups = \get_post_meta($attachmentId, '_wp_attachment_backup_sizes', true);
+        $files = [];
+
+        foreach (is_array($backups) ? $backups : [] as $key => $backup) {
+            $name = $this->fileOf($backup);
+
+            if ($name === null) {
+                continue;
+            }
+
+            $files[] = $directory.$name;
+
+            // The entries of a previous original are `full-orig` and `full-{time of the edit}`
+            if ($this->declared instanceof \Closure && is_array($backup) && str_starts_with((string) $key, 'full-')) {
+                $files = [...$files, ...($this->declared)(['file' => $directory.$name, 'width' => $backup['width'] ?? null, 'height' => $backup['height'] ?? null], $attachmentId)];
+            }
+        }
+
+        return $files;
     }
 
     private function fileOf(mixed $size): ?string

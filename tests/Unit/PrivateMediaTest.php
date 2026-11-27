@@ -295,6 +295,7 @@ it('has nothing to sign for a private media without sources', function (): void 
 });
 
 it('lists each file once, whatever the shape of the metadata and of what a plugin adds', function (): void {
+    $this->meta[7]['_wp_attached_file'] = 'photo.jpg';
     Functions\when('wp_get_attachment_metadata')->justReturn([
         'file' => 'photo.jpg',
         'sizes' => ['broken' => 'not a size', 'nameless' => ['width' => 1], 'numbered' => ['file' => 12], 'a' => ['file' => 'photo-1x1.jpg'], 'b' => ['file' => 'photo-1x1.jpg']],
@@ -306,6 +307,8 @@ it('lists each file once, whatever the shape of the metadata and of what a plugi
 });
 
 it('still lists what a plugin declares for a media without metadata', function (mixed $metadata, mixed $declared, array $files): void {
+    // Nothing attached either: only the filter has files to tell of
+    $this->meta = [];
     Functions\when('wp_get_attachment_metadata')->justReturn($metadata);
     Filters\expectApplied('pollora/media/attachment_files')->andReturn($declared);
 

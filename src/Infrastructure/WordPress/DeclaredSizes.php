@@ -313,6 +313,8 @@ final class DeclaredSizes
      * Makes a file just made of a private media private on the disk: it is written with the visibility the disk
      * gives every file. A disk that refuses is reported, and does not fail what made the file.
      *
+     * @internal Shared with the warmer of the sizes
+     *
      * @param  string  $file  The path of the file, relative to the library
      */
     public function protect(int $attachmentId, string $file): void

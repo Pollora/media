@@ -80,7 +80,12 @@ final readonly class SizeWarmer
         $changed = false;
 
         foreach ($specs as $spec) {
-            if ($this->storage->exists($this->declared->fileFor($metadata, $spec, $focal))) {
+            $file = $this->declared->fileFor($metadata, $spec, $focal);
+
+            if ($this->storage->exists($file)) {
+                // A file left public by an earlier version, or made before the media was made private
+                $this->declared->protect($id, $file);
+
                 continue;
             }
 
@@ -92,7 +97,7 @@ final readonly class SizeWarmer
                 continue;
             }
 
-            $this->declared->protect($id, $this->declared->fileFor($metadata, $spec, $focal));
+            $this->declared->protect($id, $file);
             $metadata['sizes'][$spec->name] = $entry;
             $report['made']++;
             $changed = true;
