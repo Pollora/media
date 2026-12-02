@@ -60,8 +60,6 @@ final readonly class ThumbsCommand
             $report = $this->warmer->warm(Cast::optionalText($assoc['size'] ?? null), Cast::optionalText($assoc['since'] ?? null));
         } catch (InvalidArgumentException $invalidArgumentException) {
             WP_CLI::error($invalidArgumentException->getMessage());
-
-            return;
         }
 
         WP_CLI::log(sprintf('%d image(s) looked at; %d file(s) made; %d failed.', $report['checked'], $report['made'], $report['failed']));
@@ -130,8 +128,6 @@ final readonly class ThumbsCommand
             $report = $this->exporter->export($driver, $execute);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             WP_CLI::error($exception->getMessage());
-
-            return;
         }
 
         foreach ($report->lines as $line) {
