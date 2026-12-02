@@ -44,6 +44,9 @@ final class PrivateMedia
         \add_filter('wp_get_attachment_image_src', [$this, 'imageSrc'], 10, 2);
         \add_filter('wp_calculate_image_srcset', [$this, 'srcset'], 10, 5);
         \add_filter('wp_generate_attachment_metadata', [$this, 'generated'], 5, 3);
+        // Last: what the other callbacks added to the metadata is made private too
+        \add_filter('wp_update_attachment_metadata', [$this, 'saving'], PHP_INT_MAX, 2);
+        \add_filter('wp_edited_image_metadata', [$this, 'edited'], 10, 3);
     }
 
     public function isPrivate(int $attachmentId): bool
@@ -120,13 +123,40 @@ final class PrivateMedia
         /** @var \wpdb|null $wpdb The global WordPress sets, which has no declared type */
         global $wpdb;
 
-        if (! function_exists('get_post_meta') || ! is_object($wpdb)) {
+        // On a site of a network, the database does not know the media of the other sites, whose files the path may be
+        if (! function_exists('get_post_meta') || ! is_object($wpdb) || SiteFolder::current() !== '') {
             return true;
         }
 
         $id = $wpdb->get_var($wpdb->prepare("SELECT post_id FROM %i WHERE meta_key = '_wp_attached_file' AND meta_value = %s LIMIT 1", $wpdb->postmeta, $file));
 
         // No row and a failed query both read as null: only the first one means the file is not private
+        if ($id !== null) {
+            return $this->isPrivate((int) $id);
+        }
+
+        return $wpdb->last_error !== '' || $this->wasPrivateFile($file);
+    }
+
+    /**
+     * Whether the file is one a private image had before its edit, which WordPress keeps to restore it: the
+     * attached file of that media is another one now.
+     */
+    private function wasPrivateFile(string $file): bool
+    {
+        /** @var \wpdb $wpdb The global WordPress sets, which has no declared type */
+        global $wpdb;
+
+        $directory = dirname($file) === '.' ? '' : addcslashes(dirname($file), '_%\\').'/';
+
+        $id = $wpdb->get_var($wpdb->prepare(
+            "SELECT b.post_id FROM %i b INNER JOIN %i a ON a.post_id = b.post_id AND a.meta_key = '_wp_attached_file' WHERE b.meta_key = '_wp_attachment_backup_sizes' AND b.meta_value LIKE %s AND a.meta_value LIKE %s LIMIT 1",
+            $wpdb->postmeta,
+            $wpdb->postmeta,
+            '%"'.addcslashes(basename($file), '_%\\').'"%',
+            $directory.'%',
+        ));
+
         return $id === null ? $wpdb->last_error !== '' : $this->isPrivate((int) $id);
     }
 
@@ -139,7 +169,51 @@ final class PrivateMedia
     public function generated(array $metadata, int $attachmentId, string $context = 'create'): array
     {
         if ($context === 'create' && $this->isPrivate($attachmentId)) {
-            $this->setPrivate($attachmentId, true);
+            foreach ($this->setPrivate($attachmentId, true)['failed'] as $file) {
+                $this->report($file);
+            }
+        }
+
+        return $metadata;
+    }
+
+    /**
+     * WordPress and the module write files of a media after it was made private: an edit, a size made later,
+     * a plugin. They are written with the visibility the disk gives every file, and made private when the
+     * metadata that tells of them is saved.
+     *
+     * @internal Callback of `wp_update_attachment_metadata`
+     *
+     * @param  mixed  $metadata  What is about to be saved
+     */
+    public function saving(mixed $metadata, int $attachmentId): mixed
+    {
+        if (! $this->isPrivate($attachmentId)) {
+            return $metadata;
+        }
+
+        foreach ($this->files->for($attachmentId, is_array($metadata) ? $metadata : null) as $file) {
+            try {
+                $this->storage->setVisibility($file, 'private');
+            } catch (Throwable) {
+                $this->report($file);
+            }
+        }
+
+        return $metadata;
+    }
+
+    /**
+     * The editor saves an edit of an image as a new media: the one made of a private media is private.
+     *
+     * @internal Callback of `wp_edited_image_metadata`
+     *
+     * @param  mixed  $metadata  The metadata of the new media
+     */
+    public function edited(mixed $metadata, int $newAttachmentId, int $attachmentId): mixed
+    {
+        if ($this->isPrivate($attachmentId)) {
+            $this->setPrivate($newAttachmentId, true);
         }
 
         return $metadata;
@@ -169,6 +243,11 @@ final class PrivateMedia
         \do_action('pollora/media/visibility_changed', $attachmentId, $private);
 
         return ['changed' => $changed, 'failed' => $failed];
+    }
+
+    private function report(string $file): void
+    {
+        \error_log(sprintf('pollora/media: %s of a private media was not made private', $file));
     }
 
     private function sign(string $url, int $attachmentId): string

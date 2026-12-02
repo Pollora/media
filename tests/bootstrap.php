@@ -12,6 +12,7 @@ use Pest\Mutate\Support\StreamWrapper;
  */
 require_once dirname(__DIR__).'/vendor/autoload.php';
 require_once __DIR__.'/Fixtures/WpCli.php';
+require_once __DIR__.'/Fixtures/WpRest.php';
 
 /*
  * The process of a mutant (`pest --mutate`): Pest serves the mutated source through a stream wrapper on `file`. That

@@ -42,7 +42,7 @@ final class DeclaredSizes
     private array $focalFiles = [];
 
     /**
-     * @param  (Closure(int): bool)|null  $isPrivate  Whether an attachment is private: a private media never goes to a service that makes the sizes
+     * @param  (Closure(int): bool)|null  $isPrivate  Whether an attachment is private: a private media never goes to a service that makes the sizes, and its files are private
      */
     public function __construct(
         private readonly ImageSizes $sizes,
@@ -64,6 +64,7 @@ final class DeclaredSizes
         \add_filter('wp_generate_attachment_metadata', [$this, 'generate'], 20, 3);
         \add_filter('wp_update_attachment_metadata', [$this, 'remake'], 20, 2);
         \add_filter('image_downsize', [$this, 'downsize'], 10, 3);
+        \add_filter('wp_get_attachment_metadata', [$this, 'withoutForeignSizes'], 10, 1);
         \add_filter('wp_calculate_image_srcset', [$this, 'srcset'], 5, 5);
 
         if ($this->focalPoints instanceof FocalPoints) {
@@ -139,7 +140,7 @@ final class DeclaredSizes
             return;
         }
 
-        $remade = $this->withEagerSizes($metadata, $this->focalOf($id));
+        $remade = $this->withEagerSizes($metadata, $id, $this->focalOf($id));
 
         if ($remade !== $metadata) {
             \wp_update_attachment_metadata($id, $remade);
@@ -152,7 +153,28 @@ final class DeclaredSizes
      */
     public function withoutDeclared(array $wordpressSizes): array
     {
-        return array_diff_key($wordpressSizes, $this->known());
+        // A site of a network gets no declared size: WordPress keeps making its own under those names
+        return SiteFolder::current() === '' ? array_diff_key($wordpressSizes, $this->known()) : $wordpressSizes;
+    }
+
+    /**
+     * Up to 0.10.0, an image uploaded on a site of a network could record a declared size, whose file is one of
+     * the main site. There is none under the folder of the site: WordPress is not told of it, and serves a size it has.
+     *
+     * @internal Callback of `wp_get_attachment_metadata`
+     */
+    public function withoutForeignSizes(mixed $metadata): mixed
+    {
+        if (! is_array($metadata) || ! is_array($metadata['sizes'] ?? null) || SiteFolder::current() === '') {
+            return $metadata;
+        }
+
+        $metadata['sizes'] = array_filter(
+            $metadata['sizes'],
+            fn (mixed $size): bool => ! is_array($size) || $this->sizes->names()->parse(Cast::text($size['file'] ?? '')) === null,
+        );
+
+        return $metadata;
     }
 
     /**
@@ -168,7 +190,7 @@ final class DeclaredSizes
             return $metadata;
         }
 
-        return $this->withEagerSizes($metadata, $this->focalOf($attachmentId));
+        return $this->withEagerSizes($metadata, $attachmentId, $this->focalOf($attachmentId));
     }
 
     /**
@@ -198,7 +220,7 @@ final class DeclaredSizes
             return $metadata;
         }
 
-        return $this->withEagerSizes($metadata, $this->focalOf($attachmentId));
+        return $this->withEagerSizes($metadata, $attachmentId, $this->focalOf($attachmentId));
     }
 
     /**
@@ -208,7 +230,7 @@ final class DeclaredSizes
      */
     public function downsize(mixed $short, int $attachmentId, mixed $size): mixed
     {
-        if ($short !== false || ! is_string($size) || ! isset($this->known()[$size])) {
+        if ($short !== false || ! is_string($size) || ! isset($this->known()[$size]) || SiteFolder::current() !== '') {
             return $short;
         }
 
@@ -244,7 +266,7 @@ final class DeclaredSizes
      */
     public function srcset(array|false $sources, array $sizeArray, string $imageSrc, array $imageMeta, int $attachmentId): array|false
     {
-        if ($sources === false || ! $this->isImage($imageMeta)) {
+        if ($sources === false || ! $this->isImage($imageMeta) || SiteFolder::current() !== '') {
             return $sources;
         }
 
@@ -284,7 +306,9 @@ final class DeclaredSizes
      */
     public function make(array $metadata, ImageSizeSpec $spec, ?FocalPoint $focal = null): ?array
     {
-        if ($this->isGif($metadata)) {
+        // The declared sizes are not made for a site of a network: the metadata has no folder of the site, so the
+        // paths would be those of the main site
+        if ($this->isGif($metadata) || SiteFolder::current() !== '') {
             return null;
         }
 
@@ -307,6 +331,27 @@ final class DeclaredSizes
         }
 
         return ['file' => basename($destination), 'width' => $made['width'], 'height' => $made['height'], 'mime-type' => $made['mime'], 'filesize' => $made['filesize']];
+    }
+
+    /**
+     * Makes a file just made of a private media private on the disk: it is written with the visibility the disk
+     * gives every file. A disk that refuses is reported, and does not fail what made the file.
+     *
+     * @internal Shared with the warmer of the sizes
+     *
+     * @param  string  $file  The path of the file, relative to the library
+     */
+    public function protect(int $attachmentId, string $file): void
+    {
+        if (! $this->isPrivate instanceof Closure || ! ($this->isPrivate)($attachmentId)) {
+            return;
+        }
+
+        try {
+            $this->storage->setVisibility($file, 'private');
+        } catch (Throwable $throwable) {
+            \error_log(sprintf('pollora/media: %s of a private media was not made private: %s', $file, $throwable->getMessage()));
+        }
     }
 
     /**
@@ -375,14 +420,14 @@ final class DeclaredSizes
      */
     public function isMakeable(array $metadata): bool
     {
-        return $this->isImage($metadata) && ! $this->isGif($metadata);
+        return $this->isImage($metadata) && ! $this->isGif($metadata) && SiteFolder::current() === '';
     }
 
     /**
      * @param  array<string, mixed>  $metadata
      * @return array<string, mixed>
      */
-    private function withEagerSizes(array $metadata, ?FocalPoint $focal = null): array
+    private function withEagerSizes(array $metadata, int $attachmentId, ?FocalPoint $focal = null): array
     {
         foreach ($this->known() as $spec) {
             if (! $spec->eager || ! $this->driverFor($spec->focusedOn($focal))->makesFiles()) {
@@ -392,6 +437,7 @@ final class DeclaredSizes
             $entry = $this->make($metadata, $spec, $focal);
 
             if ($entry !== null) {
+                $this->protect($attachmentId, $this->fileFor($metadata, $spec, $focal));
                 $sizes = is_array($metadata['sizes'] ?? null) ? $metadata['sizes'] : [];
                 $sizes[$spec->name] = $entry;
                 $metadata['sizes'] = $sizes;

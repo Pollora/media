@@ -88,7 +88,9 @@ final class WordPressMedia
         \add_filter('wp_resource_hints', [$this, 'resourceHints'], 10, 2);
         \add_action('delete_attachment', [$this, 'deleteAttachment'], 10, 1);
         \add_action('deleted_post', [$this, 'deletedPost'], 10, 2);
+        \add_filter('wpmu_delete_blog_upload_dir', [$this, 'uploadDirToDelete'], PHP_INT_MAX);
         $this->private->register();
+        (new PrivateMediaAccess($this->private))->register();
         $this->focalPoints->register();
         $this->declared->register();
 
@@ -146,6 +148,24 @@ final class WordPressMedia
         $dirs['url'] = $this->config->url.$site.$subdir;
 
         return $dirs;
+    }
+
+    /**
+     * The folder WordPress empties, file by file, when it deletes a site of a network. A network whose sites do
+     * not upload under `sites/N` (one created before WordPress 3.5, a custom `upload_path`) shares the root of
+     * the library: nothing is deleted then, rather than the media of every site.
+     *
+     * @internal Callback of `wpmu_delete_blog_upload_dir`
+     */
+    public function uploadDirToDelete(string $dir): string
+    {
+        if (! str_starts_with($dir, StreamWrapper::SCHEME.'://') || StreamWrapper::keyOf($dir) !== '') {
+            return $dir;
+        }
+
+        \error_log('pollora/media: the uploads of the deleted site are the whole library: its files were not deleted');
+
+        return '';
     }
 
     /**

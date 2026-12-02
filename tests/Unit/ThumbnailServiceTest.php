@@ -233,3 +233,32 @@ it('does not make again a file that appeared while it was taking the lock of tha
     expect(stream_get_contents($service->serve($this->file)->body))->toBe('made meanwhile')
         ->and($this->processor->made)->toBe([]);
 });
+
+it('serves no size whose original is gone, since nobody can be asked whether it was private', function (): void {
+    ($this->make)()->serve($this->file);
+    $this->disk->storage->delete('2026/10/photo.png');
+
+    expect(($this->make)()->serve($this->file)->status)->toBe(404);
+});
+
+it('hands over the original only, when saturated, if another image of the same name and a different type is private', function (string $other, bool $private, string $served): void {
+    $this->disk->storage->write('2026/10/photo-1024x683.png', 'maybe not ours');
+    $this->disk->storage->write($other, 'x');
+    $lock = new FlockGenerationLock($this->lockDir);
+    $busy = [$lock->slot(2, 0), $lock->slot(2, 0)];
+
+    $result = ($this->make)(static fn (string $key): bool => $private && $key === $other)->serve($this->file);
+    $body = (string) stream_get_contents($result->body);
+
+    expect($body === 'maybe not ours' ? 'a size' : 'the original')->toBe($served)
+        ->and($result->headers['Cache-Control'])->toBe('no-store');
+
+    foreach ($busy as $slot) {
+        $slot?->release();
+    }
+})->with([
+    'private' => ['2026/10/photo.jpg', true, 'the original'],
+    'private, in capitals' => ['2026/10/photo.JPEG', true, 'the original'],
+    'public' => ['2026/10/photo.jpg', false, 'a size'],
+    'another name' => ['2026/10/photos.jpg', true, 'a size'],
+]);

@@ -126,19 +126,27 @@ final class StreamWrapper
      */
     public static function keyOf(string $url): ?string
     {
-        $key = trim(substr($url, strlen(self::SCHEME.'://')), '/');
+        // The disk reads a backslash as a separator and drops `.` segments: both are done here first, so
+        // that a spelling of the root is never taken for a folder inside it.
+        $key = trim(str_replace('\\', '/', substr($url, strlen(self::SCHEME.'://'))), '/');
 
         if ($key === 'uploads' || str_starts_with($key, 'uploads/')) {
             $key = ltrim(substr($key, strlen('uploads')), '/');
         }
 
+        $segments = [];
+
         foreach (explode('/', $key) as $segment) {
             if ($segment === '..') {
                 return null;
             }
+
+            if ($segment !== '' && $segment !== '.') {
+                $segments[] = $segment;
+            }
         }
 
-        return preg_replace('#/{2,}#', '/', $key);
+        return implode('/', $segments);
     }
 
     public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool

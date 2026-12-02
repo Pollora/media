@@ -60,8 +60,6 @@ final readonly class ThumbsCommand
             $report = $this->warmer->warm(Cast::optionalText($assoc['size'] ?? null), Cast::optionalText($assoc['since'] ?? null));
         } catch (InvalidArgumentException $invalidArgumentException) {
             WP_CLI::error($invalidArgumentException->getMessage());
-
-            return;
         }
 
         WP_CLI::log(sprintf('%d image(s) looked at; %d file(s) made; %d failed.', $report['checked'], $report['made'], $report['failed']));
@@ -73,6 +71,7 @@ final readonly class ThumbsCommand
      * Delete the sized files that no declared size stands for any more: a size that was changed or removed.
      *
      * Only files named the way the module names its sizes, next to an original that is still there. Nothing is deleted without --execute.
+     * On a network, only from the main site: another one does not declare the sizes, nor know the media, of the whole library.
      *
      * ## OPTIONS
      *
@@ -86,6 +85,10 @@ final readonly class ThumbsCommand
      */
     public function prune(array $args, array $assoc): void
     {
+        if (SiteFolder::current() !== '') {
+            WP_CLI::error('Run this on the main site of the network: the files it looks at are those of the whole library.');
+        }
+
         $execute = isset($assoc['execute']);
 
         foreach ($this->pruner->prune(! $execute) as $path) {
@@ -125,8 +128,6 @@ final readonly class ThumbsCommand
             $report = $this->exporter->export($driver, $execute);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             WP_CLI::error($exception->getMessage());
-
-            return;
         }
 
         foreach ($report->lines as $line) {
