@@ -94,8 +94,8 @@ final readonly class WordPressBunnyPullZone implements BunnyPullZone
 
     /**
      * WordPress sends the headers of a request again to wherever a redirect leads, the access key included. Its
-     * redirects are therefore turned off and followed here, within the origin of the API. As WordPress does, a 302
-     * or a 303 is followed with a GET; the payload is then left out.
+     * redirects are therefore turned off and followed here, within the origin of the API. A write is only followed
+     * where the redirect keeps it a write: after a 302 or a 303 it would be read instead, and taken for done.
      *
      * @param  array{method: string, timeout: int, headers: array<string, string>, body?: string}  $args
      * @return array<array-key, mixed>|\WP_Error The last answer: a redirect that is not followed is returned as is
@@ -103,6 +103,7 @@ final readonly class WordPressBunnyPullZone implements BunnyPullZone
     private function send(string $url, #[SensitiveParameter] array $args): array|\WP_Error
     {
         $args['redirection'] = 0;
+        $redirects = $args['method'] === 'GET' ? [301, 302, 303, 307, 308] : [301, 307, 308];
         $response = \wp_remote_request($url, $args);
 
         for ($followed = 0; $followed < self::MAX_REDIRECTS; $followed++) {
@@ -110,18 +111,12 @@ final readonly class WordPressBunnyPullZone implements BunnyPullZone
                 break;
             }
 
-            $status = (int) \wp_remote_retrieve_response_code($response);
-            $target = in_array($status, [301, 302, 303, 307, 308], true)
+            $target = in_array((int) \wp_remote_retrieve_response_code($response), $redirects, true)
                 ? $this->withinOrigin(\wp_remote_retrieve_header($response, 'location'))
                 : null;
 
             if ($target === null) {
                 break;
-            }
-
-            if ($status === 302 || $status === 303) {
-                $args['method'] = 'GET';
-                unset($args['body'], $args['headers']['Content-Type']);
             }
 
             $response = \wp_remote_request($target, $args);

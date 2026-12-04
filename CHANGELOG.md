@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `wp pollora media thumbs export --driver=bunny` (and `pollora:media:thumbs:export` with the framework) no longer lets WordPress follow the redirects of its requests to the Bunny API: WordPress sent the `AccessKey` header, and on a write the classes, to wherever a redirect led. A redirect is followed only within `https://api.bunny.net`, up to five; any other one is reported as a refusal (since 0.6.0)
 
+### Fixed
+
+- A write of the classes answered by a `302` or a `303` was followed by a read and reported as applied. It is now reported as a refusal (since 0.6.0)
+
 ## [0.10.1] - 2026-12-02
 
 A security release. Every version before it is affected: upgrade, then repair what is already on the disk. Read *Changed* first: some behaviour changes.

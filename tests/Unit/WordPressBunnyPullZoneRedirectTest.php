@@ -105,14 +105,22 @@ it('writes again where a redirect that keeps the method leads', function (int $s
         ->and($this->sent[1]['args']['body'])->toBe($this->sent[0]['args']['body']);
 })->with([301, 307, 308]);
 
-it('reads where a 302 or a 303 leads, without the payload', function (int $status): void {
-    redirecting([bunnyAnswer($status, '/pullzone/5678'), bunnyAnswer(200)], $this->sent);
+it('does not take a write answered by a 302 or a 303 for done, even within the API', function (int $status, string $location): void {
+    redirecting([bunnyAnswer($status, $location), bunnyAnswer(200)], $this->sent);
 
-    writeAClass();
+    expect(writeAClass(...))->toThrow(BunnyRequestFailedException::class, "Bunny answered {$status} to POST")
+        ->and($this->sent)->toHaveCount(1)
+        ->and($this->sent[0]['args']['redirection'])->toBe(0);
+})->with([302, 303])->with([
+    'a full URL' => 'https://api.bunny.net/pullzone/5678',
+    'a path' => '/pullzone/5678',
+]);
 
-    expect($this->sent[1]['args']['method'])->toBe('GET')
-        ->and($this->sent[1]['args'])->not->toHaveKey('body')
-        ->and($this->sent[1]['args']['headers'])->toBe(['AccessKey' => 'the-access-key', 'Accept' => 'application/json']);
+it('does not take such an answer for done either after a redirect it followed', function (int $status): void {
+    redirecting([bunnyAnswer(307, '/pullzone/5678'), bunnyAnswer($status, '/pullzone/9'), bunnyAnswer(200)], $this->sent);
+
+    expect(writeAClass(...))->toThrow(BunnyRequestFailedException::class, "Bunny answered {$status} to POST")
+        ->and($this->sent)->toHaveCount(2);
 })->with([302, 303]);
 
 it('takes no other status for a redirect', function (int $status): void {
