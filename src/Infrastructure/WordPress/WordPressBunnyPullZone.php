@@ -12,13 +12,17 @@ use SensitiveParameter;
 
 /**
  * The pull zone API of Bunny, called with the HTTP API of WordPress. The access key is sent in the
- * `AccessKey` header and nowhere else: not in a URL, not in a message.
+ * `AccessKey` header and nowhere else: not in a URL, not in a message, not to another origin.
  *
  * @see https://bunny.net/docs/reference/pullzonepublic_updatepullzone
  */
 final readonly class WordPressBunnyPullZone implements BunnyPullZone
 {
-    private const string ENDPOINT = 'https://api.bunny.net/pullzone/';
+    private const string ORIGIN = 'https://api.bunny.net';
+
+    private const string ENDPOINT = self::ORIGIN.'/pullzone/';
+
+    private const int MAX_REDIRECTS = 5;
 
     public function __construct(#[SensitiveParameter] private string $accessKey) {}
 
@@ -71,7 +75,7 @@ final readonly class WordPressBunnyPullZone implements BunnyPullZone
             $args['body'] = (string) json_encode($payload, JSON_UNESCAPED_SLASHES);
         }
 
-        $response = \wp_remote_request(self::ENDPOINT.$pullZone, $args);
+        $response = $this->send(self::ENDPOINT.$pullZone, $args);
 
         if (\is_wp_error($response)) {
             throw BunnyRequestFailedException::unreachable($response->get_error_message());
@@ -86,5 +90,57 @@ final readonly class WordPressBunnyPullZone implements BunnyPullZone
         $decoded = json_decode((string) \wp_remote_retrieve_body($response), true);
 
         return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * WordPress sends the headers of a request again to wherever a redirect leads, the access key included. Its
+     * redirects are therefore turned off and followed here, within the origin of the API. A write is only followed
+     * where the redirect keeps it a write: after a 302 or a 303 it would be read instead, and taken for done.
+     *
+     * @param  array{method: string, timeout: int, headers: array<string, string>, body?: string}  $args
+     * @return array<array-key, mixed>|\WP_Error The last answer: a redirect that is not followed is returned as is
+     */
+    private function send(string $url, #[SensitiveParameter] array $args): array|\WP_Error
+    {
+        $args['redirection'] = 0;
+        $redirects = $args['method'] === 'GET' ? [301, 302, 303, 307, 308] : [301, 307, 308];
+        $response = \wp_remote_request($url, $args);
+
+        for ($followed = 0; $followed < self::MAX_REDIRECTS; $followed++) {
+            if (\is_wp_error($response)) {
+                break;
+            }
+
+            $target = in_array((int) \wp_remote_retrieve_response_code($response), $redirects, true)
+                ? $this->withinOrigin(\wp_remote_retrieve_header($response, 'location'))
+                : null;
+
+            if ($target === null) {
+                break;
+            }
+
+            $response = \wp_remote_request($target, $args);
+        }
+
+        return $response;
+    }
+
+    /**
+     * The URL a `Location` leads to when it stays on the API: written under its origin, or a path from its root.
+     * The comparison is textual: nothing depends on how the transport would read a URL written another way.
+     *
+     * @param  mixed  $location  A list when the answer has several `Location` headers
+     */
+    private function withinOrigin(mixed $location): ?string
+    {
+        if (! is_string($location)) {
+            return null;
+        }
+
+        if (str_starts_with($location, '/') && ! str_starts_with($location, '//')) {
+            return self::ORIGIN.$location;
+        }
+
+        return str_starts_with($location, self::ORIGIN.'/') ? $location : null;
     }
 }
