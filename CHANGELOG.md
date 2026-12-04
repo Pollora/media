@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-04
+
+A security release for the export of the image classes to Bunny: upgrade if a Bunny API key is configured.
+
 ### Security
 
 - `wp pollora media thumbs export --driver=bunny` (and `pollora:media:thumbs:export` with the framework) no longer lets WordPress follow the redirects of its requests to the Bunny API: WordPress sent the `AccessKey` header, and on a write the classes, to wherever a redirect led. A redirect is followed only within `https://api.bunny.net`, up to five; any other one is reported as a refusal (since 0.6.0)
