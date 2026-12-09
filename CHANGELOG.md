@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `FocalPoints::clear()` and `PrivateMedia::setPrivate()` no longer touch the meta of an id that is not an attachment (zero or negative): WordPress reads a negative id as its absolute value, so it would have changed another attachment. Needed by `php-stubs/wordpress-stubs` 7.2.0, which types the post id of `delete_post_meta()` as `int<1,max>`.
+
 ## [0.10.2] - 2026-12-04
 
 A security release for the export of the image classes to Bunny: upgrade if a Bunny API key is configured.
