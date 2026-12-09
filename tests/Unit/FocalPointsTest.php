@@ -188,3 +188,9 @@ it('reads the meta as one value, and the file of each original that has a point'
         ->and(array_keys($points->byFile()))->toBe(['2026/1.jpg'])
         ->and($asked)->toMatchArray(['post_type' => 'attachment', 'post_status' => 'any', 'fields' => 'ids', 'nopaging' => true, 'meta_key' => FocalPoints::META]);
 });
+
+it('never clears the point of an id that is not an attachment, as WordPress would read a negative id as its absolute value', function (int $id): void {
+    Functions\expect('delete_post_meta')->never();
+
+    $this->points->clear($id);
+})->with([-7, -1, 0]);
