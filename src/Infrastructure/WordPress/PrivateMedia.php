@@ -237,7 +237,12 @@ final class PrivateMedia
             }
         }
 
-        $private ? \update_post_meta($attachmentId, self::META, '1') : \delete_post_meta($attachmentId, self::META);
+        // WordPress takes the absolute value of the id: a negative one would change the flag of
+        // another attachment, and zero is refused. Neither is an attachment, so the flag is left alone.
+        if ($attachmentId > 0) {
+            $private ? \update_post_meta($attachmentId, self::META, '1') : \delete_post_meta($attachmentId, self::META);
+        }
+
         $this->known[$attachmentId] = $private;
 
         \do_action('pollora/media/visibility_changed', $attachmentId, $private);

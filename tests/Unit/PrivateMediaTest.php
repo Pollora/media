@@ -319,3 +319,21 @@ it('still lists what a plugin declares for a media without metadata', function (
     'no file' => [['sizes' => ['a' => ['file' => 'x.jpg']]], [], []],
     'a filter that answers nonsense' => [false, 'docs/a.pdf', []],
 ]);
+
+it('leaves the flag alone for an id that is not an attachment, as WordPress would read a negative id as its absolute value', function (int $id, bool $private): void {
+    $writes = [];
+    Functions\when('update_post_meta')->alias(function (int $id) use (&$writes): bool {
+        $writes[] = $id;
+
+        return true;
+    });
+    Functions\when('delete_post_meta')->alias(function (int $id) use (&$writes): bool {
+        $writes[] = $id;
+
+        return true;
+    });
+
+    $this->private->setPrivate($id, $private);
+
+    expect($writes)->toBe([]);
+})->with([[-7, true], [-7, false], [0, true], [0, false]]);

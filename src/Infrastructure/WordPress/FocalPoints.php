@@ -99,7 +99,12 @@ final class FocalPoints
 
     public function clear(int $attachmentId): void
     {
-        \delete_post_meta($attachmentId, self::META);
+        // WordPress takes the absolute value of the id: a negative one would clear the point of
+        // another attachment, and zero is refused. Neither is an attachment, so nothing to clear.
+        if ($attachmentId > 0) {
+            \delete_post_meta($attachmentId, self::META);
+        }
+
         $this->forget($attachmentId);
     }
 
